@@ -1,0 +1,85 @@
+# Build plan (Phase 1 demo by 2027-01-11, 3 h per working day)
+
+Holidays skipped: Dec 24, 25, 30, 31, Jan 1. Weekends skipped.
+Each step: give Claude Code the prompt, review the change, run the checks, commit.
+If a step runs late, tell Brian early; do not skip the checks.
+
+## Step 0 — Set up (Dec 14, ~1 h)
+On your PC (Windows 10):
+1. Install Python 3.12 (64-bit) from python.org, tick "Add to PATH".
+2. Install Git for Windows (recommended for Claude Code on Windows).
+3. Install Claude Code (PowerShell): `irm https://claude.ai/install.ps1 | iex`,
+   open a new terminal, check `claude --version`.
+4. Make a folder, e.g. `C:\Projects\aq6317`, copy this kit into it, then:
+   `cd C:\Projects\aq6317` -> `git init` -> `claude` (log in with the Claude Pro account).
+Prompt:
+> Read CLAUDE.md and every file in docs/. Summarise in 10 lines what we are building,
+> the hard rules, and anything that is unclear or contradictory. Do not write code yet.
+Check: the summary matches SPEC.md. Fix the docs if Claude misunderstood something.
+
+## Step 1 — Command map check (Dec 14, ~2 h)
+Download the AQ6317B manual PDF (link in GPIB_COMMANDS.md) into `reference/`.
+Prompt:
+> Using reference/AQ6317B manual chapter 9 (Table 9-2, Table 9-4, section 9.2.7) and
+> chapter 5 (front-panel soft keys), check every row in docs/GPIB_COMMANDS.md.
+> Resolve every VERIFY item, correct any wrong range or spelling, and add a table
+> "Soft-key menus" listing, for each front-panel key in SPEC 3.2, its soft keys and
+> the command each sends. Mark anything you cannot confirm. Do not write app code.
+Check: no VERIFY left that Phase 1 needs; commit "docs: verified command map".
+
+## Step 2 — Skeleton + layout (Dec 15–17)
+Prompt:
+> Create the project skeleton from CLAUDE.md (pyproject or requirements.txt with
+> PySide6, pyqtgraph, pyvisa, numpy, pytest, pyinstaller). Build the main window layout
+> only (no instrument logic yet) following docs/UI_STYLE.md and SPEC 3.1–3.4:
+> display area with grid and dummy trace, soft-key column, all key groups,
+> toolbar, status bar. Add a script to save a screenshot of the window.
+Check: run `python -m aq6317.app --demo`, save screenshot, **send it to Brian/team
+for approval** (main approval point). Commit.
+
+## Step 3 — Transport, simulator, driver (Dec 18–22)
+Prompt:
+> Implement instrument/commands.py (from docs/GPIB_COMMANDS.md only), transport.py
+> (VisaTransport + SimTransport), simulator.py (spectra in ARCHITECTURE.md, status
+> byte bit 0 at sweep end, reply format count-first), driver.py and worker.py
+> (QThread, queue, signals). Write pytest tests: LDATA parser (count check),
+> simulator replies, single sweep wait via read_stb, range validation.
+Check: `python -m pytest` all green. Commit.
+
+## Step 4 — Connect UI to driver (Dec 23, Dec 28–29)
+Prompt:
+> Wire SWEEP, CENTER, SPAN, LEVEL, SETUP keys and their soft keys to the driver.
+> Display updates from trace_ready; status bar shows sweep state. Read back every
+> setting with its ? query and show it on the screen labels.
+Check: TEST_CHECKLIST demo items 1–8. Commit.
+
+## Step 5 — Markers, peak search, analysis, trace, display, memory (Jan 4–6)
+Prompt:
+> Wire MARKER, PEAK SEARCH, ANALYSIS, TRACE, DISPLAY, MEMORY, LOCAL per the
+> soft-key table. Show marker readout and analysis results under the display.
+> Disable out-of-scope keys with tooltip "Not in this version".
+Check: TEST_CHECKLIST demo items 9–16. Commit.
+
+## Step 6 — PC functions and FBG report (Jan 7)
+Prompt:
+> Add Save CSV, Save PNG, Load CSV (view only), the FBG test report tab (fields in
+> SPEC 3.4, values from peak search + spectral width + user fields), command log panel,
+> and the connection dialog (Demo/GPIB, address, model, timeout).
+Check: files open in Excel / Notepad / image viewer. Commit.
+
+## Step 7 — Package and test (Jan 8–11)
+Prompt:
+> Create aq6317.spec for PyInstaller (one-folder), build, and fix anything that fails
+> in the built .exe. Write docs/USER_GUIDE.md (install VISA driver, set GPIB address,
+> demo mode, saving files). Then review the whole code for the hard rules in CLAUDE.md.
+Check: run the .exe on a clean folder; 30-minute random-use test; zip and send to Brian.
+
+## Phase 2 — Real analyzer (about 5 working days after it arrives)
+Install VISA driver + adapter, find the address with NI MAX / Keysight Connection Expert,
+run TEST_CHECKLIST "Real instrument" section, fix differences, release final version.
+
+## Tips for working with Claude Code
+- One step per session; start each with "Read CLAUDE.md and docs/PLAN.md step N."
+- Ask it to show the plan before big changes; review diffs before accepting.
+- If it proposes a GPIB command not in GPIB_COMMANDS.md, reject it and check the manual.
+- Commit after every working change so you can roll back.

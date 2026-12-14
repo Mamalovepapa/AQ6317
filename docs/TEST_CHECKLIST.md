@@ -1,0 +1,37 @@
+# Test checklist
+
+## Demo mode (Phase 1)
+| # | Test | Pass when |
+|---|---|---|
+| 1 | Start app in demo | window opens < 5 s, status "DEMO" |
+| 2 | SINGLE | one trace drawn, sweep state goes SWEEPING -> STOP |
+| 3 | REPEAT then STOP | trace keeps updating, UI stays responsive, STOP stops it |
+| 4 | CENTER 1550.00, SPAN 2.0 | axis labels and trace follow |
+| 5 | Out-of-range input (CENTER 2000) | rejected in UI, nothing sent |
+| 6 | REF level −10, 5 dB/div, LIN | scale changes correctly |
+| 7 | RESLN 0.01–2.0 steps | only 1-2-5 values offered |
+| 8 | AVG 10, SMPL 1001 | trace has 1001 points |
+| 9 | PEAK SEARCH | marker on peak; readout = simulated peak |
+| 10 | Next/left/right/bottom search | marker moves as expected |
+| 11 | Line markers L1/L2 | lines drawn, values read back |
+| 12 | Spectral width (threshold 3 dB) on FBG sim | ≈ 0.20 nm |
+| 13 | TRACE B write, A fix, A-B into C | C = difference |
+| 14 | DISPLAY split, label | shown |
+| 15 | MEMORY save/recall | trace restored |
+| 16 | Disabled keys | tooltip "Not in this version" |
+| 17 | Save CSV / PNG / FBG report | open correctly |
+| 18 | 30-minute random use | no crash, no errors in log |
+
+## Real instrument (Phase 2)
+| # | Test | Pass when |
+|---|---|---|
+| R1 | Find instrument in NI MAX / Connection Expert | address shown |
+| R2 | Connect | model from *IDN? (or manual choice), REMOTE lamp on analyzer |
+| R3 | Every Phase 1 key | analyzer screen changes the same way |
+| R4 | Read-back | all settings on PC equal analyzer screen |
+| R5 | SGL + sweep-end detection | no fixed delays; works at 1001 and 20001 points |
+| R6 | LDATA/WDATA 20001 points | no timeout; count matches |
+| R7 | Peak value vs analyzer marker | equal within display resolution |
+| R8 | LOCAL | analyzer keys work again |
+| R9 | Unplug USB during REPEAT | error shown, app survives, reconnect works |
+| R10 | Commands that return CMDERR | listed and disabled for that model |
