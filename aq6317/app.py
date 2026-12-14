@@ -1,0 +1,84 @@
+"""Entry point.
+
+    python -m aq6317.app --demo                     # demo mode (built-in simulator)
+    python -m aq6317.app --gpib                     # real analyzer over GPIB
+    python -m aq6317.app --demo --screenshot out.png [--size 1600x960]
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from PySide6.QtCore import QTimer
+from PySide6.QtGui import QFont, QFontDatabase
+from PySide6.QtWidgets import QApplication
+
+STYLE_FILE = Path(__file__).parent / "ui" / "style.qss"
+ICON_DIR = Path(__file__).parent / "ui" / "icons"
+WINDOWS_FONTS = Path("/mnt/c/Windows/Fonts")   # only used when run under WSL for screenshots
+
+
+def _parse_args(argv: list[str] | None) -> argparse.Namespace:
+    p = argparse.ArgumentParser(prog="aq6317", description="AQ6317 / AQ6317B PC control program")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--demo", action="store_true", help="demo mode with the built-in simulator (default)")
+    mode.add_argument("--gpib", action="store_true", help="connect to a real analyzer over GPIB")
+    p.add_argument("--screenshot", metavar="PNG", help="save a screenshot of the main window and exit")
+    p.add_argument("--size", default="1600x960", help="window size WxH (default 1600x960)")
+    return p.parse_args(argv)
+
+
+def _ensure_fonts() -> None:
+    """Segoe UI / Consolas come with Windows. Under WSL, borrow them from the Windows folder."""
+    families = set(QFontDatabase.families())
+    if "Segoe UI" in families or not WINDOWS_FONTS.is_dir():
+        return
+    for name in ("segoeui.ttf", "segoeuib.ttf", "seguisb.ttf", "consola.ttf", "consolab.ttf"):
+        f = WINDOWS_FONTS / name
+        if f.is_file():
+            QFontDatabase.addApplicationFont(str(f))
+
+
+def load_stylesheet() -> str:
+    """Read style.qss and point its icon urls at the icon folder."""
+    return STYLE_FILE.read_text(encoding="utf-8").replace("@ICONS@", ICON_DIR.as_posix())
+
+
+def save_screenshot(window, path: str | Path) -> bool:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return window.grab().save(str(path))
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parse_args(argv)
+    demo = not args.gpib
+
+    app = QApplication.instance() or QApplication(sys.argv[:1])
+    app.setApplicationName("AQ6317 Control")
+    app.setOrganizationName("OE Land")
+    _ensure_fonts()
+    app.setFont(QFont("Segoe UI", 10))
+    app.setStyleSheet(load_stylesheet())
+
+    from aq6317.ui.main_window import MainWindow   # after QApplication exists
+
+    win = MainWindow(demo=demo)
+    w, h = (int(v) for v in args.size.lower().split("x"))
+    win.resize(w, h)
+    win.show()
+
+    if args.screenshot:
+        def shoot() -> None:
+            ok = save_screenshot(win, args.screenshot)
+            print(f"screenshot {'saved' if ok else 'FAILED'}: {args.screenshot}")
+            app.exit(0 if ok else 1)
+        QTimer.singleShot(500, shoot)
+
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
