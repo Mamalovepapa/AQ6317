@@ -49,19 +49,6 @@ def _label(text: str = "", name: str = "", align=_LEFT) -> QLabel:
     return lbl
 
 
-def placeholder_trace(state: InstrumentState) -> tuple[np.ndarray, np.ndarray]:
-    """Static FBG-like curve so the step-2 layout is not empty.
-
-    Replaced by real data from the simulator / analyzer in PLAN step 3.
-    """
-    wl = np.linspace(state.start_nm, state.stop_nm, state.sampling_points)
-    rng = np.random.default_rng(1)
-    peak = -25.0 + 10 * np.log10(np.exp(-4 * np.log(2) * ((wl - state.center_nm) / 0.20) ** 2) + 1e-12)
-    floor = -62.0 + rng.normal(0, 0.6, wl.size)
-    lvl = 10 * np.log10(10 ** (peak / 10) + 10 ** (floor / 10))
-    return wl, lvl
-
-
 class SpectrumDisplay(QFrame):
     """The instrument screen."""
 
@@ -284,6 +271,8 @@ class SpectrumDisplay(QFrame):
         self._state = state
         item = self.plot.getPlotItem()
         x0, x1 = state.start_nm, state.stop_nm
+        if x1 <= x0:                         # 0 nm span: the axis still needs a width to draw
+            x0, x1 = x0 - 0.05, x0 + 0.05
         y0, y1 = state.bottom_dbm, state.top_dbm
         item.setXRange(x0, x1, padding=0)
         item.setYRange(y0, y1, padding=0)
@@ -305,7 +294,7 @@ class SpectrumDisplay(QFrame):
         self.setting_labels["RES"].setText(f"{state.resolution_nm:.2f}")
         self.setting_labels["SENS"].setText(state.sensitivity)
         self.setting_labels["AVG"].setText(str(state.average))
-        self.setting_labels["SMPL"].setText(str(state.sampling_points))
+        self.setting_labels["SMPL"].setText(state.sampling_text)
         self.axis_labels["start"].setText(f"{x0:.2f}")
         self.axis_labels["center"].setText(f"{state.center_nm:.2f}")
         self.axis_labels["div"].setText(f"{state.span_nm / HORIZONTAL_DIVISIONS:.2f}")
@@ -331,6 +320,10 @@ class SpectrumDisplay(QFrame):
 
     def set_trace(self, trace: str, wl: np.ndarray, lvl: np.ndarray) -> None:
         self.curves[trace].setData(wl, lvl)
+
+    def clear_traces(self) -> None:
+        for curve in self.curves.values():
+            curve.setData([], [])
 
     def set_moving_marker(self, wl: float | None, lvl: float | None = None) -> None:
         if wl is None or lvl is None:
