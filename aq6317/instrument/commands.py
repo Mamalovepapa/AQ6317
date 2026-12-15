@@ -205,7 +205,6 @@ AVERAGE = Number("AVG", 1, 1000, label="Average")
 SAMPLING = Number("SMPL", 11, 20001, extra=(0,), label="Sampling points")   # 0 = AUTO
 LIGHT_MODE = Choice("CWPLS?", {"CW": "CLMES", "PLS": "PLMES"}, {1: "CW", 0: "PLS"})
 PULSE_LPF, PULSE_EXT_TRIGGER = "LPF", "EXTRG"
-PULSE_PEAK_HOLD = Number("PKHLD", 1, 9999, 0, "ms", label="Peak hold", has_query=False)
 PULSE_MODE_QUERY = "PLMOD?"          # 0 LPF, 1 EXT TRG, 2 + hold time = PEAK HOLD (reply not clear)
 PULSE_REPLIES = {0: "LPF", 1: "EXT TRG"}
 RESOLUTION_CORRECTION = Toggle("RESCOR")

@@ -131,4 +131,4 @@ def test_parse_linear_level():
 
 def test_a_query_is_refused_where_the_manual_has_none():
     with pytest.raises(ValueError):
-        c.PULSE_PEAK_HOLD.query
+        c.MARKER.query
