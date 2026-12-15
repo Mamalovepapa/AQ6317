@@ -37,6 +37,14 @@ Prompt:
 Check: run `python -m aq6317.app --demo`, save screenshot, **send it to Brian/team
 for approval** (main approval point). Commit.
 
+## Step 2b — Restyle after client review (Dec 15) — DONE
+Client feedback on step 2: follow the style of Yokogawa's AQ6370D Viewer, and start at about
+half the computer screen. Done: new screen layout, menu bar, 8 soft keys + MORE with sub-levels,
+function-key row and right-click menu, RPT/SGL/STP, optional front panel, status bar.
+Layout and colours: UI_STYLE.md. Screenshots: `docs/screenshots/step2b_*.png`.
+Left for later steps (greyed now): Connect / Disconnect (step 3), Save CSV / Save PNG (step 6).
+Check: send the screenshots to Brian/team for approval.
+
 ## Step 3 — Transport, simulator, driver (Dec 18–22)
 Prompt:
 > Implement instrument/commands.py (from docs/GPIB_COMMANDS.md only), transport.py
@@ -51,6 +59,8 @@ Prompt:
 > Wire SWEEP, CENTER, SPAN, LEVEL, SETUP keys and their soft keys to the driver.
 > Display updates from trace_ready; status bar shows sweep state. Read back every
 > setting with its ? query and show it on the screen labels.
+> Add a small value-entry pop-up for soft keys that take a number (the keypad is in the
+> front panel, which is hidden by default since step 2b).
 Check: TEST_CHECKLIST demo items 1–8. Commit.
 
 ## Step 5 — Markers, peak search, analysis, trace, display, memory (Jan 4–6)

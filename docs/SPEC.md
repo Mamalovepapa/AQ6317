@@ -23,14 +23,19 @@ the program soon and send us the program to test, then make some improvements.")
   (Keysight adapter). PyVISA works with both.
 
 ## 3. Main window
-Layout like the real analyzer: display screen on the left, key groups on the right,
-soft-key column next to the screen, status bar at the bottom.
+Look and layout follow Yokogawa's AQ6370D Viewer PC program (client request after the step 2
+review); content and functions are those of the AQ6317B. Details: `UI_STYLE.md`.
+- Menu bar, screen on the left, 8 soft keys + MORE on the right, function-key row under the
+  screen (also on right-click), status bar at the bottom.
+- Default size about half the computer screen; resizable from 640 x 520 to full screen.
+- The full front panel is optional: View > Show front panel (off by default).
 
 ### 3.1 Display screen
-- Traces A, B, C (colours per UI_STYLE), 10 x 10 grid.
+- Traces A, B, C (colours per UI_STYLE), 10 x 8 grid (LOG scale).
 - Axis: wavelength (nm) bottom; level (dBm, dB/div) left.
 - On-screen labels like the analyzer: REF level, dB/div, center, span,
-  resolution, sensitivity, average, sampling points, sweep state.
+  resolution, sensitivity, average, sampling points, trace status (A/B/C), date and time.
+  Sweep state is shown by the RPT / SGL / STP buttons.
 - Markers: moving marker, fixed markers 1/2, line markers L1–L4, marker readout.
 - Live update in REPEAT mode. Mouse hover shows wavelength/level.
 
@@ -41,7 +46,7 @@ manual chapter 5 in PLAN step 1.
 
 | Key group | Phase 1 functions |
 |---|---|
-| SWEEP | AUTO, REPEAT, SINGLE, STOP; sampling count; repeat interval |
+| SWEEP | AUTO, REPEAT, SINGLE, STOP; sweep between L1-L2; repeat interval |
 | CENTER | center wavelength, start, stop, peak->center, auto center |
 | SPAN | span, span from spectral width |
 | LEVEL | reference level, dB/div or LIN, peak->ref, auto ref, level unit |
@@ -55,7 +60,7 @@ manual chapter 5 in PLAN step 1.
 | LOCAL | return control to the analyzer's own keys |
 
 ### 3.3 Not in Phase 1 (show disabled with tooltip "Not in this version")
-FLOPPY (replaced by PC file save/load), PROGRAM, ADVANCE (long-term test,
+Segment measure (SEGMENT MEASURE, SEG POINT), FLOPPY (replaced by PC file save/load), PROGRAM, ADVANCE (long-term test,
 power meter), COPY/FEED printer, 3-D display, WDM and EDFA-NF analysis,
 calibration (SYSTEM WCAL/LCAL/OPALIGN). Can be added later if Brian asks.
 
@@ -65,7 +70,7 @@ calibration (SYSTEM WCAL/LCAL/OPALIGN). Can be added later if Brian asks.
 - FBG test report tab (from AQ631xOPT V2): center wavelength, FWHM bandwidth,
   reflectivity (%), loss (dB), maker, grating length (mm), fiber length (m),
   date/time; save as TXT (+ PNG of the trace).
-- Connection panel: Demo / GPIB, GPIB address (set on analyzer: SYSTEM > MY ADRS),
+- Connection (Setting menu, Connect / Disconnect in the menu bar): Demo / GPIB, GPIB address (set on analyzer: SYSTEM > MY ADRS),
   model (auto from *IDN? if answered, else user choice), timeout, Connect / Disconnect.
 - Log panel: every command sent and reply (toggle), errors in red.
 
