@@ -8,3 +8,6 @@ dist/
 
 # vendor manual (download, see README)
 reference/*.pdf
+
+# third-party UI screenshots, style reference only (do not commit)
+reference/aq6370_ui_reference/
