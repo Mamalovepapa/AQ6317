@@ -156,6 +156,32 @@ class AQ6317:
                        f"the analyzer uses {actual:g} {command.unit}")
         return actual
 
+    def set_linear_ref(self, watts: float) -> float:
+        """Reference level in linear scale (pW to mW). Returns the level in W."""
+        level = c.linear_level(watts)
+        self._write(level.code)
+        actual = self._linear_ref()
+        if abs(actual - level.watts) > 0.006 * level.watts:
+            self._warn(f"Reference level: asked for {level.text} {level.unit}, "
+                       f"the analyzer uses {actual / level.unit_w:.3g} {level.unit}")
+        return actual
+
+    def execute(self, code: str) -> None:
+        """Run a code without a value (PEAK to CENTER and so on). Only codes from commands.ACTIONS."""
+        if code not in c.ACTIONS:
+            raise ValueError(f"{code!r} is not an action code of commands.py")
+        self._write(code)
+
+    def set_pulse_mode(self, name: str) -> None:
+        """LPF or EXT TRG. Only valid in pulse light measurement."""
+        code = {"LPF": c.PULSE_LPF, "EXT TRG": c.PULSE_EXT_TRIGGER}.get(name)
+        if code is None:
+            raise c.RangeError(f"pulse mode {name!r} is not one of LPF, EXT TRG")
+        self.execute(code)
+        actual = c.PULSE_REPLIES.get(int(self._number(c.PULSE_MODE_QUERY)))
+        if actual != name:
+            self._warn(f"Pulse mode: asked for {name}, the analyzer uses {actual or 'PEAK HOLD'}")
+
     def set_toggle(self, command: c.Toggle, name: str) -> None:
         self._write(command.set(name))
         actual = int(self._number(command.query))
@@ -168,32 +194,54 @@ class AQ6317:
         if actual != name:
             self._warn(f"{command.query[:-1]}: asked for {name}, the analyzer uses {actual}")
 
-    def read_state(self) -> dict[str, Any]:
-        """All settings shown on the screen, as fields of model.state.InstrumentState."""
+    def read_state(self, quick: bool = False) -> dict[str, Any]:
+        """Settings shown on the screen, as fields of model.state.InstrumentState.
+
+        quick=True asks only what can change by itself during a sweep (AUTO CENTER, AUTO REF
+        LEVEL): sweep state, center, span, level. That keeps the live refresh short.
+        """
         state: dict[str, Any] = {
             "center_nm": self._number(c.CENTER.query), "span_nm": self._number(c.SPAN.query),
-            "resolution_nm": self._number(c.RESOLUTION.query),
-            "average": int(self._number(c.AVERAGE.query)),
-            "sampling_points": int(self._number(c.SAMPLING.query)),
             "sweep_state": self.sweep_state(),
         }
-        options: dict[str, str] = {
-            "sampling_mode": "MANU" if state["sampling_points"] else "AUTO"}
+        options: dict[str, str] = {}
 
         scale = self._number(c.LOG_SCALE.query)      # 0 = linear scale
         options["level_scale"] = "LOG" if scale else "LIN"
         if scale:
             state["scale_db_div"] = scale
-        state["ref_level_dbm"] = self._ref_level()
+        state["ref_level_w"] = self._ref_level_w()
+        state["ref_level_dbm"] = round(float(watts_to_dbm(state["ref_level_w"])), 1)
+        if quick:
+            return {**state, "options": options}
+        state.update({
+            "resolution_nm": self._number(c.RESOLUTION.query),
+            "average": int(self._number(c.AVERAGE.query)),
+            "sampling_points": int(self._number(c.SAMPLING.query)),
+        })
+        options["sampling_mode"] = "MANU" if state["sampling_points"] else "AUTO"
 
         sensitivity = self._optional(c.SENSITIVITY.query)
         if sensitivity is not None:
             state["sensitivity"] = c.SENSITIVITY.replies.get(sensitivity, "?")
         for option, command in (("auto_center", c.AUTO_CENTER), ("auto_ref", c.AUTO_REF),
-                                ("x_unit", c.X_UNIT)):
+                                ("x_unit", c.X_UNIT), ("level_unit", c.LEVEL_UNIT),
+                                ("resolution_correct", c.RESOLUTION_CORRECTION),
+                                ("meas_wl", c.WAVELENGTH_BASIS)):
             value = self._optional(command.query)
             if value is not None:
                 options[option] = command.names[1 if value else 0]
+        light = self._optional(c.LIGHT_MODE.query)
+        if light is not None:
+            options["light_mode"] = c.LIGHT_MODE.replies.get(light, "CW")
+            if options["light_mode"] == "PLS":
+                pulse = self._optional(c.PULSE_MODE_QUERY)
+                options["pulse_mode"] = c.PULSE_REPLIES.get(pulse, "PEAK HOLD") if pulse is not None else "LPF"
+        key_values: dict[str, str] = {}
+        for name, command in (("sweep_interval", c.SWEEP_INTERVAL), ("zero_span_time", c.ZERO_SPAN_TIME)):
+            seconds = self._optional(command.query)
+            if seconds is not None:
+                key_values[name] = "MINIMUM" if seconds == 0 else f"{seconds}s"
         active = self._optional(c.ACTIVE_TRACE.query)
         if active is not None and 0 <= active < len(c.TRACES):
             options["active_trace"] = c.TRACES[active]
@@ -206,14 +254,21 @@ class AQ6317:
             on = self._optional(c.TRACE_DISPLAY_QUERY[t])
             if on is not None:
                 shown[t] = bool(on)
-        return {**state, "trace_mode": modes, "trace_shown": shown, "options": options}
+        return {**state, "trace_mode": modes, "trace_shown": shown, "options": options,
+                "key_values": key_values}
 
-    def _ref_level(self) -> float:
+    def _ref_level_w(self) -> float:
+        """The reference level query gives dBm in LOG scale and `UW5.00` style text in linear scale. Returns W."""
         reply = self._query(c.REF_LEVEL.query).strip()
-        unit = c.LINEAR_UNITS.get(reply[:2].upper())
-        if unit is None:
-            return parse_number(reply, c.REF_LEVEL.query)
-        return round(float(watts_to_dbm(parse_number(reply[2:], c.REF_LEVEL.query) * unit)), 1)
+        if reply[:2].upper() in c.LINEAR_UNITS:
+            try:
+                return c.parse_linear_level(reply)
+            except ValueError:
+                raise InstrumentError(f"{c.REF_LEVEL.query}: unexpected reply {reply[:40]!r}") from None
+        return 10 ** (parse_number(reply, c.REF_LEVEL.query) / 10) / 1e3
+
+    def _linear_ref(self) -> float:
+        return self._ref_level_w()
 
     # --------------------------------------------------------------------- sweep
     def start_sweep(self, kind: str) -> None:

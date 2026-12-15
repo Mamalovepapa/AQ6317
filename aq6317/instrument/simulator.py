@@ -7,6 +7,8 @@ format of the manual (Table 9-4) and copies the traps of the real unit:
   so in REPEAT the "sweep done" bit is gone again at once;
 - codes sent during a sweep act immediately;
 - input after 512 bytes is lost (BUFOVR).
+- codes for a function that is switched off (REFL in linear scale, REFLP.. in LOG scale) are
+  ignored and set the WARN bit (manual p. 9-61 (1)).
 Not simulated yet (PLAN step 5): markers, searches, analysis, hold / average / calculated
 traces, split display, label, memory. Those codes set CMDERR here.
 """
@@ -28,10 +30,11 @@ FLOOR = {"NORM HOLD": -65.0, "NORM AUTO": -67.0, "MID": -72.0,
          "HIGH1": -77.0, "HIGH2": -82.0, "HIGH3": -87.0}       # dBm, demo values
 
 _STORED = (                          # settings that only need to be kept and read back
-    c.CENTER, c.SPAN, c.ZERO_SPAN_TIME, c.AUTO_CENTER, c.REF_LEVEL, c.LOG_SCALE, c.AUTO_REF,
+    c.CENTER, c.SPAN, c.ZERO_SPAN_TIME, c.AUTO_CENTER, c.AUTO_REF,
     c.LEVEL_UNIT, c.RESOLUTION, c.AVERAGE, c.SAMPLING, c.RESOLUTION_CORRECTION,
     c.WAVELENGTH_BASIS, c.SWEEP_INTERVAL, c.ACTIVE_TRACE, c.X_UNIT,
 )
+_LINEAR_REF_CODES = {code: unit_w for _name, unit_w, code in c.POWER_UNITS}
 
 
 def _peak(wl: np.ndarray, center: float, fwhm: float, level: float) -> np.ndarray:
@@ -71,11 +74,14 @@ class Simulator:
         self._srq = False
         self._header = False
         self._values: dict[str, float] = {d.code: 0 for d in _STORED}
-        self._values.update({c.CENTER.code: 1550.0, c.SPAN.code: 10.0, c.REF_LEVEL.code: -10.0,
-                             c.LOG_SCALE.code: 10.0, c.RESOLUTION.code: 0.05, c.AVERAGE.code: 1,
-                             c.SAMPLING.code: 1001})
+        self._values.update({c.CENTER.code: 1550.0, c.SPAN.code: 10.0, c.RESOLUTION.code: 0.05,
+                             c.AVERAGE.code: 1, c.SAMPLING.code: 1001})
         self._sensitivity = "NORM HOLD"
         self._light = "CW"
+        self._pulse = 0                                    # PLMOD?: 0 LPF, 1 EXT TRG
+        self._linear = False
+        self._ref_dbm = -10.0
+        self._log_scale = 10.0
         self._fixed = {"A": False, "B": True, "C": True}
         self._shown = {"A": True, "B": False, "C": False}
 
@@ -124,6 +130,8 @@ class Simulator:
             c.SWEEP_CODES["AUTO"]: self._auto,
             c.SWEEP_CODES["STOP"]: self._stop,
             c.PEAK_TO_CENTER: self._peak_to_center, c.PEAK_TO_REF: self._peak_to_ref,
+            c.WIDTH_TO_SPAN: self._width_to_span, c.LINEAR_SCALE: put("_linear", True),
+            c.PULSE_LPF: lambda: self._set_pulse(0), c.PULSE_EXT_TRIGGER: lambda: self._set_pulse(1),
             c.CLEAR_GRAPH: self._clear,
         }
         for name, code in c.SENSITIVITY.codes.items():
@@ -150,6 +158,9 @@ class Simulator:
             c.IDENTIFY: lambda: "ANDO,AQ6317B,00000000,SIMULATOR       ",
             c.SWEEP_QUERY: lambda: key_of(c.SWEEP_STATES, self._sweep),
             c.WARNING_QUERY: lambda: ("WARN " if self._header else "") + "0",
+            c.REF_LEVEL.query: self._ref_reply,
+            c.LOG_SCALE.query: lambda: "0" if self._linear else f"{self._log_scale:.1f}",
+            c.PULSE_MODE_QUERY: lambda: str(self._pulse),
             c.START.query: lambda: f"{self._start_wl:.2f}",
             c.STOP.query: lambda: f"{self._stop_wl:.2f}",
             c.SENSITIVITY.query: lambda: key_of(c.SENSITIVITY.replies, self._sensitivity),
@@ -158,7 +169,7 @@ class Simulator:
         for t in c.TRACES:
             queries[c.TRACE_MODE_QUERY[t]] = lambda t=t: str(int(self._fixed[t]))
             queries[c.TRACE_DISPLAY_QUERY[t]] = lambda t=t: str(int(self._shown[t]))
-            queries[c.LEVEL_DATA[t]] = lambda t=t: self._data("DBM", "+07.2f", self._trace(t)[1])
+            queries[c.LEVEL_DATA[t]] = lambda t=t: self._level_data(t)
             queries[c.WAVELENGTH_DATA[t]] = lambda t=t: self._data("NM", "08.3f", self._trace(t)[0])
         return queries
 
@@ -172,6 +183,10 @@ class Simulator:
         m = re.fullmatch(r"([A-Z]+?)(-?\d+(?:\.\d+)?)", code)
         if m:
             name, value = m.group(1), float(m.group(2))
+            if name in (c.REF_LEVEL.code, c.LOG_SCALE.code) or name in _LINEAR_REF_CODES:
+                if not self._set_level(name, value):
+                    self._set_bits(c.STB_CMDERR)
+                return
             for d in _STORED:
                 if d.code == name and self._store(d, value):
                     return
@@ -190,6 +205,71 @@ class Simulator:
                 return False
         self._values[d.code] = value
         return True
+
+    def _set_level(self, name: str, value: float) -> bool:
+        """Reference level (LOG or linear codes) and log scale. Returns False for a bad value."""
+        if name == c.LOG_SCALE.code:
+            try:
+                self._log_scale = c.LOG_SCALE.check(value)
+            except c.RangeError:
+                return False
+            self._linear = False                       # a number switches to the LOG display
+            return True
+        if name == c.REF_LEVEL.code:
+            if self._linear:
+                self._set_bits(c.STB_WARN)             # disabled in this state: ignored + WARNING
+                return True
+            try:
+                self._ref_dbm = c.REF_LEVEL.check(value)
+            except c.RangeError:
+                return False
+            return True
+        if not self._linear:
+            self._set_bits(c.STB_WARN)
+            return True
+        unit_w = _LINEAR_REF_CODES[name]
+        if not (1.0 <= value <= (100.0 if unit_w == 1e-3 else 999.0)):
+            return False                               # 1.00 to 999 (mW: to 100) in each unit
+        self._ref_dbm = 10 * np.log10(value * unit_w * 1e3)
+        return True
+
+    def _ref_reply(self) -> str:
+        if not self._linear:
+            return f"{self._ref_dbm:.1f}"
+        level = c.linear_level(10 ** (self._ref_dbm / 10) / 1e3)
+        prefix = {"mW": "MW", "µW": "UW", "nW": "NW", "pW": "PW"}[level.unit]
+        return prefix + level.text
+
+    def _level_data(self, t: str) -> str:
+        """Level data as the analyzer sends it: dBm, or W in linear scale (p. 9-42)."""
+        level = self._trace(t)[1]
+        if self._values[c.LEVEL_UNIT.code]:            # dBm/nm: power in 1 nm instead of one RBW
+            level = level - 10 * np.log10(self._values[c.RESOLUTION.code])
+        if not self._linear:
+            return self._data("DBM", "+07.2f", level)
+        watts = 10 ** (level / 10) / 1e3
+        return self._data("LNW", ".3E", watts)
+
+    def _set_pulse(self, mode: int) -> None:
+        if self._light == "PLS":
+            self._pulse = mode
+        else:
+            self._set_bits(c.STB_WARN)
+
+    def _width_to_span(self) -> None:
+        """Δλ → SPAN: spectral width search (RMS 20 dB, K = 6.00) sets center and span (p. 5-14)."""
+        wl, level = self._traces[c.TRACES[int(self._values[c.ACTIVE_TRACE.code])]]
+        power = 10 ** (level / 10)
+        total = power.sum()
+        if total <= 0 or len(wl) < 2:
+            return
+        keep = level >= level.max() - 20
+        p, w = power[keep], wl[keep]
+        mean = float((p * w).sum() / p.sum())
+        sigma = float(np.sqrt((p * (w - mean) ** 2).sum() / p.sum()))
+        span = min(1200.0, max(0.5, round(6.0 * sigma * 2, 1)))
+        self._values[c.CENTER.code] = round(min(1750.0, max(600.0, mean)), 2)
+        self._values[c.SPAN.code] = span
 
     def _set_edge(self, name: str, value: float) -> bool:
         """START keeps STOP and the other way round; center and span follow (p. 5-9)."""
@@ -295,14 +375,19 @@ class Simulator:
         self._values[c.CENTER.code] = round(min(1750.0, max(600.0, self._peak_of_active()[0])), 2)
 
     def _peak_to_ref(self) -> None:
-        self._values[c.REF_LEVEL.code] = round(min(20.0, max(-90.0, self._peak_of_active()[1])), 1)
+        peak = self._peak_of_active()[1]
+        if self._linear:
+            watts = min(c.LINEAR_MAX_W, max(c.LINEAR_MIN_W, 10 ** (peak / 10) / 1e3))
+            self._ref_dbm = float(10 * np.log10(c.linear_level(watts).watts * 1e3))
+        else:
+            self._ref_dbm = round(float(min(20.0, max(-90.0, peak))), 1)
 
     def _auto(self) -> None:
         """AUTO finds the signal, chooses the settings and repeats."""
         center, span, ref = {"FBG": (1550.0, 5.0, -10.0), "DFB laser": (1550.1, 5.0, 0.0),
                              "Broadband": (1550.0, 200.0, -20.0)}[self.spectrum]
-        self._values.update({c.CENTER.code: center, c.SPAN.code: span, c.REF_LEVEL.code: ref,
-                             c.LOG_SCALE.code: 10.0})
+        self._values.update({c.CENTER.code: center, c.SPAN.code: span})
+        self._ref_dbm, self._log_scale, self._linear = ref, 10.0, False
         self._start("AUTO")
 
     def _clear(self) -> None:

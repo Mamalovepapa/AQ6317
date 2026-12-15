@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from typing import NamedTuple
 
 MAX_WRITE = 400          # our limit per write; the analyzer ignores everything after 512 bytes
 
@@ -28,9 +29,12 @@ class Number:
     extra: tuple[float, ...] = ()        # allowed values outside low..high (0 = AUTO, -999 = OFF)
     steps: tuple[float, ...] = ()        # only these values are allowed
     label: str = ""
+    has_query: bool = True               # False where GPIB_COMMANDS.md lists no `CODE?`
 
     @property
     def query(self) -> str:
+        if not self.has_query:
+            raise ValueError(f"{self.code} has no query form in the manual")
         return f"{self.code}?"
 
     def check(self, value: float) -> float:
@@ -127,6 +131,56 @@ PEAK_TO_REF = "REF=P"
 AUTO_REF = Toggle("ATREF")
 LEVEL_UNIT = Toggle("LSUNT", ("dBm", "dBm/nm"))
 LINEAR_UNITS = {"PW": 1e-12, "NW": 1e-9, "UW": 1e-6, "MW": 1e-3}      # REFL? in linear scale
+POWER_UNITS = (("mW", 1e-3, "REFLM"), ("µW", 1e-6, "REFLU"), ("nW", 1e-9, "REFLN"), ("pW", 1e-12, "REFLP"))
+LINEAR_MIN_W, LINEAR_MAX_W = 1e-12, 0.1                               # 1.00 pW to 100 mW (p. 5-22)
+
+
+class LinearLevel(NamedTuple):
+    """A reference level in linear scale, written the way the analyzer takes it."""
+    code: str            # e.g. "REFLU5.00"
+    unit: str            # "µW"
+    unit_w: float        # 1e-6
+    mantissa: float      # 5.0
+    text: str            # "5.00"
+    watts: float         # 5e-06, after rounding to the analyzer's step
+
+
+def _mantissa_text(m: float, milliwatt: bool) -> str:
+    """1.00-9.99 step 0.01, 10.0-99.9 step 0.1, 100-999 step 1 (mW: up to 100.0)."""
+    if m < 9.995:
+        return f"{m:.2f}"
+    if m < 99.95 or milliwatt:
+        return f"{m:.1f}"
+    return f"{m:.0f}"
+
+
+def linear_level(watts: float) -> LinearLevel:
+    """Choose unit and digits for REFLP / REFLN / REFLU / REFLM (Table 9-2, p. 9-7)."""
+    try:
+        w = float(watts)
+    except (TypeError, ValueError):
+        raise RangeError(f"Reference level: {watts!r} is not a number") from None
+    if not math.isfinite(w) or not (LINEAR_MIN_W * 0.995 <= w <= LINEAR_MAX_W * 1.0005):
+        raise RangeError("Reference level: outside 1.00 pW to 100 mW")
+    for name, unit_w, code in POWER_UNITS:
+        if w >= unit_w * 0.9995 or code == "REFLP":
+            text = _mantissa_text(w / unit_w, code == "REFLM")
+            if name != "mW" and float(text) >= 1000:         # rounded up to the next unit
+                continue
+            m = float(text)
+            if name == "mW" and m > 100:
+                raise RangeError("Reference level: outside 1.00 pW to 100 mW")
+            return LinearLevel(f"{code}{text}", name, unit_w, m, text, m * unit_w)
+    raise RangeError("Reference level: outside 1.00 pW to 100 mW")
+
+
+def parse_linear_level(reply: str) -> float:
+    """`UW5.00` -> 5e-06 W (REFL? in linear scale)."""
+    reply = reply.strip()
+    unit = LINEAR_UNITS.get(reply[:2].upper())
+    if unit is None:
+        raise ValueError(f"not a linear level: {reply[:40]!r}")
+    return float(reply[2:]) * unit
 
 # ----------------------------------------------------------------------- setup
 RESOLUTION = Number("RESLN", 0.01, 2.0, 2, "nm", label="Resolution",
@@ -140,21 +194,23 @@ AVERAGE = Number("AVG", 1, 1000, label="Average")
 SAMPLING = Number("SMPL", 11, 20001, extra=(0,), label="Sampling points")   # 0 = AUTO
 LIGHT_MODE = Choice("CWPLS?", {"CW": "CLMES", "PLS": "PLMES"}, {1: "CW", 0: "PLS"})
 PULSE_LPF, PULSE_EXT_TRIGGER = "LPF", "EXTRG"
-PULSE_PEAK_HOLD = Number("PKHLD", 1, 9999, 0, "ms", label="Peak hold")
+PULSE_PEAK_HOLD = Number("PKHLD", 1, 9999, 0, "ms", label="Peak hold", has_query=False)
+PULSE_MODE_QUERY = "PLMOD?"          # 0 LPF, 1 EXT TRG, 2 + hold time = PEAK HOLD (reply not clear)
+PULSE_REPLIES = {0: "LPF", 1: "EXT TRG"}
 RESOLUTION_CORRECTION = Toggle("RESCOR")
 WAVELENGTH_BASIS = Toggle("MESWL", ("AIR", "VAC"))
 
 # ---------------------------------------------------------------------- marker
-MARKER = Number("WMKR", 0, 2350, 3, "nm", label="Marker")
+MARKER = Number("WMKR", 0, 2350, 3, "nm", label="Marker", has_query=False)
 MARKER_QUERY = "MKR?"
 FIXED_MARKER_QUERIES = {1: "MKR1?", 2: "MKR2?"}
-SET_FIXED_MARKER = Number("MKR", 1, 200, label="Marker number")
-CLEAR_FIXED_MARKER = Number("MCLR", 1, 200, label="Marker number")
+SET_FIXED_MARKER = Number("MKR", 1, 200, label="Marker number", has_query=False)
+CLEAR_FIXED_MARKER = Number("MCLR", 1, 200, label="Marker number", has_query=False)
 MARKER_TO_CENTER, MARKER_TO_REF, CLEAR_MARKERS = "CTR=M", "REF=M", "MKCL"
 LINE_MARKER_1 = Number("L1MK", 0, 2350, 3, "nm", label="Line marker 1")
 LINE_MARKER_2 = Number("L2MK", 0, 2350, 3, "nm", label="Line marker 2")
-LINE_MARKER_3 = Number("L3DBM", -150, 40, 2, "dBm", label="Line marker 3")
-LINE_MARKER_4 = Number("L4DBM", -150, 40, 2, "dBm", label="Line marker 4")
+LINE_MARKER_3 = Number("L3DBM", -150, 40, 2, "dBm", label="Line marker 3", has_query=False)
+LINE_MARKER_4 = Number("L4DBM", -150, 40, 2, "dBm", label="Line marker 4", has_query=False)
 LINE_LEVEL_QUERIES = {3: "L3MK?", 4: "L4MK?"}
 LINE_MARKERS_TO_SPAN, CLEAR_LINE_MARKERS = "SP=LM", "LMKCL"
 SEARCH_BETWEEN_MARKERS = Toggle("SRLMK")
@@ -172,10 +228,10 @@ MODE_DIFFERENCE = Number("MODIF", 0.01, 50, 2, "dB", label="Mode difference")
 # -------------------------------------------------------------------- analysis
 SPECTRAL_WIDTH = Number("SW", 0, 4, label="Spectral width method")
 WIDTH_METHODS = ("ENVELOPE", "THRESH", "RMS", "PEAK RMS", "NOTCH")       # SW0 ... SW4
-WIDTH_ENVELOPE = Number("SWENV", 0.01, 50, 2, "dB")
-WIDTH_THRESHOLD = Number("SWTHR", 0.01, 50, 2, "dB")
-WIDTH_RMS = Number("SWRMS", 0.01, 50, 2, "dB")
-WIDTH_PEAK_RMS = Number("SWPRM", 0.01, 50, 2, "dB")
+WIDTH_ENVELOPE = Number("SWENV", 0.01, 50, 2, "dB", has_query=False)
+WIDTH_THRESHOLD = Number("SWTHR", 0.01, 50, 2, "dB", has_query=False)
+WIDTH_RMS = Number("SWRMS", 0.01, 50, 2, "dB", has_query=False)
+WIDTH_PEAK_RMS = Number("SWPRM", 0.01, 50, 2, "dB", has_query=False)
 ENVELOPE_TH1 = Number("ENVT1", 0.01, 50, 2, "dB")
 ENVELOPE_TH2 = Number("ENVT2", 0.01, 50, 2, "dB")
 ENVELOPE_K = Number("ENVK", 1, 10, 2)
@@ -198,7 +254,7 @@ ANALYSIS_QUERY = "ANA?"
 TRACE_WRITE = {t: f"WRT{t}" for t in TRACES}
 TRACE_FIX = {t: f"FIX{t}" for t in TRACES}
 TRACE_HOLD = {"A": "MAXA", "B": "MINB"}
-ROLLING_AVERAGE = {t: Number(f"RAV{t}", 2, 100, label="Rolling average") for t in "AB"}
+ROLLING_AVERAGE = {t: Number(f"RAV{t}", 2, 100, label="Rolling average", has_query=False) for t in "AB"}
 TRACE_MODE_QUERY = {t: f"TR{t}?" for t in TRACES}
 TRACE_DISPLAY = {t: f"DSP{t}" for t in TRACES}
 TRACE_BLANK = {t: f"BLK{t}" for t in TRACES}
@@ -207,8 +263,8 @@ ACTIVE_TRACE = Number("ACTV", 0, 2, label="Active trace")                # 0 A, 
 CALCULATE_C = {"A-B": "A-BC", "B-A": "B-AC", "A-B(LIN)": "A-BCL", "B-A(LIN)": "B-ACL",
                "A+B(LIN)": "A+BCL"}
 NORMALIZE_C = "NORMC"
-CURVE_FIT_C = Number("CVFTC", 0, 99, 0, "dB")
-CURVE_FIT_PEAK_C = Number("CVPKC", 0, 99, 0, "dB")
+CURVE_FIT_C = Number("CVFTC", 0, 99, 0, "dB", has_query=False)
+CURVE_FIT_PEAK_C = Number("CVPKC", 0, 99, 0, "dB", has_query=False)
 COPY_TRACE = {(src, dst): f"{dst}={src}" for src in TRACES for dst in TRACES if src != dst}
 
 # ------------------------------------------------------------- display, memory
@@ -218,8 +274,13 @@ UPPER_HOLD, LOWER_HOLD = Toggle("UHLD"), Toggle("LHLD")
 CLEAR_LABEL, CLEAR_GRAPH = "LBLCL", "CLR"
 NOISE_MASK = Number("NMSK", -100, 0, 0, "dBm", extra=(-999.0,), label="Noise mask")
 MASK_LINE = Toggle("MSKL", ("VERT", "HRZN"))
-SAVE_TRACE = {t: Number(f"SAVE{t}", 0, 31, label="Memory") for t in TRACES}
-RECALL_TRACE = {t: Number(f"RCL{t}", 0, 31, label="Memory") for t in TRACES}
+SAVE_TRACE = {t: Number(f"SAVE{t}", 0, 31, label="Memory", has_query=False) for t in TRACES}
+RECALL_TRACE = {t: Number(f"RCL{t}", 0, 31, label="Memory", has_query=False) for t in TRACES}
+
+# Codes that run something and have no value: the driver's execute() accepts only these.
+ACTIONS = frozenset({
+    PEAK_TO_CENTER, WIDTH_TO_SPAN, PEAK_TO_REF, LINEAR_SCALE, PULSE_LPF, PULSE_EXT_TRIGGER,
+})
 
 
 def trace_mode_name(trace: str, reply: int) -> str:
@@ -259,7 +320,8 @@ def definitions() -> list[object]:
         else:
             yield v
 
-    skip = {"SWEEP_STATES", "LINEAR_UNITS"}
+    skip = {"SWEEP_STATES", "LINEAR_UNITS", "POWER_UNITS", "PULSE_REPLIES", "ACTIONS", "LINEAR_MIN_W",
+            "LINEAR_MAX_W", "STB_DT_RDY", "STB_DONE", "STB_WARN", "STB_CMDERR", "STB_BUFOVR", "STB_RQS"}
     found = []
     for name, value in globals().items():
         if name.isupper() and name not in skip and isinstance(value, (str, dict, Number, Toggle, Choice)):
