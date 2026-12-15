@@ -35,3 +35,5 @@
 | R8 | LOCAL | analyzer keys work again |
 | R9 | Unplug USB during REPEAT | error shown, app survives, reconnect works |
 | R10 | Commands that return CMDERR | listed and disabled for that model |
+| R11 | REPEAT for 10 minutes, `LDATA` read during the sweep | trace updates, no errors, sweep not disturbed |
+| R12 | SGL: log shows no "status byte did not report it" | status byte works with this adapter |

@@ -3,21 +3,31 @@
 ## Data flow
 ```
 UI (PySide6 widgets)
-   |  user action -> Controller method (e.g. set_center(1550.0))
+   |  user action -> InstrumentWorker method, e.g. sweep("SINGLE"), call("set_center", 1550.0)
    v
-Controller (driver.py, AQ6317 class)   validates range, builds command from commands.py
-   |  enqueue job
+Worker (worker.py, QThread)            queue, one job at a time, never on the UI thread
+   |
    v
-Worker (worker.py, QThread)            one job at a time, never on the UI thread
+Controller (driver.py, AQ6317 class)   validates range, builds command from commands.py, reads back
    |  write / query / read_stb
    v
 Transport interface (transport.py)
    |-- VisaTransport  -> PyVISA -> NI-VISA/Keysight VISA -> GPIB-USB -> analyzer
    |-- SimTransport   -> simulator.py (fake AQ6317B)
    v
-Signals back to UI: state_changed(dict), trace_ready(trace_id, wl[], lvl[]),
-                    sweep_state(str), error(str), log(str)
+Signals back to UI: connected(model), disconnected(), state_changed(dict),
+                    trace_ready(trace_id, wl[], lvl[]), sweep_state(str), warning(str),
+                    error(str), log(str)
 ```
+Connect worker signals to QObject methods, not lambdas, so Qt delivers them in the UI thread.
+
+## Sweeps
+- SINGLE: poll the status byte every 0.2 s until DT RDY, then read the traces. Every 2 s
+  `SWEEP?` is asked as a backup. There is no time limit: many averages can take long.
+- REPEAT / AUTO: the next sweep clears DT RDY at once (manual p. 9-60), so the trace is also
+  read every 1 s. The picture can then be partly old and partly new, like on the analyzer.
+- LOCAL stops the polling; the next command takes the analyzer back to REMOTE.
+- Connection lost: any VISA error except a timeout, or 3 timeouts in a row.
 
 ## Transport interface
 ```python
