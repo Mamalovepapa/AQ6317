@@ -74,6 +74,11 @@ Status byte bit 0 "DT RDY" is set when a sweep ends. Method:
 Fallback if SRQ is unreliable with the adapter: poll `SWEEP?` until it returns `0` (STOP).
 Note that `SWEEP?` returns 0 for both "finished" and "never started".
 
+**REPEAT / AUTO:** the status byte is also cleared "at a start of measurement" (p. 9-60), so in
+repeat sweep DT RDY disappears when the next sweep starts and polling can miss it. The program
+therefore also reads the trace on a timer. The manual does not say whether `LDATA` during a
+sweep is allowed; check it on hardware (TEST_CHECKLIST R11).
+
 | Code | Parameter | Meaning | Page | Status |
 |---|---|---|---|---|
 | `SRQ1` / `SRQ0` | – | SRQ enable / disable (default off). Query `SRQ?` → 1/0 | 9-37, 9-59 | MANUAL |

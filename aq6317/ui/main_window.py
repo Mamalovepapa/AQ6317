@@ -1,7 +1,8 @@
 """Main window: menu bar, screen + soft keys, function-key row, docks, status bar.
 
-Layout: docs/UI_STYLE.md "Layout" (PLAN step 2b). Layout only: keys open their soft-key
-menus and log what was pressed; nothing is sent to an instrument yet (PLAN steps 3-5).
+Layout: docs/UI_STYLE.md "Layout" (PLAN step 2b). Function keys open their soft-key
+menus. Connect / Disconnect, the sweep keys and LOCAL work; the other soft keys only log what
+was pressed (PLAN steps 4-5). All instrument I/O goes through InstrumentWorker.
 """
 
 from __future__ import annotations
@@ -9,7 +10,7 @@ from __future__ import annotations
 import html
 from datetime import datetime
 
-from PySide6.QtCore import QPoint, QRect, QSettings, QSize, Qt
+from PySide6.QtCore import QPoint, QRect, QSettings, QSize, Qt, Slot
 from PySide6.QtGui import QAction, QGuiApplication
 from PySide6.QtWidgets import (
     QDockWidget, QFrame, QHBoxLayout, QLabel, QMainWindow, QMessageBox, QPlainTextEdit,
@@ -17,9 +18,13 @@ from PySide6.QtWidgets import (
 )
 
 from aq6317 import __version__
+from aq6317.instrument.commands import SWEEP_CODES
+from aq6317.instrument.simulator import SPECTRA
+from aq6317.instrument.transport import create_transport
+from aq6317.instrument.worker import InstrumentWorker
 from aq6317.model.state import InstrumentState
 from aq6317.ui.connection_dialog import ConnectionDialog, ConnectionSettings
-from aq6317.ui.display import SpectrumDisplay, placeholder_trace
+from aq6317.ui.display import SpectrumDisplay
 from aq6317.ui.front_panel import FrontPanel
 from aq6317.ui.function_keys import FunctionKeyBar, build_key_menu
 from aq6317.ui.menus import MENU_KEYS
@@ -29,7 +34,7 @@ from aq6317.ui.softkeys import SoftKeyColumn
 ERROR_COLOUR = "#D23A3A"
 OK_COLOUR = "#1E9E5A"
 IDLE_COLOUR = "#8A94A0"
-NOT_WIRED = "not wired yet (PLAN steps 3-5)"
+NOT_WIRED = "not wired yet (PLAN steps 4-5)"
 LATER = "Available in a later step"
 
 MIN_SIZE = QSize(640, 520)
@@ -54,6 +59,8 @@ class MainWindow(QMainWindow):
         self._settings = settings
         self._panel_extra = 0            # width added to the window for the front panel
         self.connection = self._load_connection(demo)
+        self.is_connected = False
+        self.worker = InstrumentWorker(self)      # its thread starts with the first job
 
         self._build_central()
         self._build_docks()
@@ -63,9 +70,7 @@ class MainWindow(QMainWindow):
         self._restore_geometry()
 
         self.open_menu("SWEEP")
-        wl, lvl = placeholder_trace(self.state)
-        self.display.set_trace("A", wl, lvl)
-        self.log("Layout preview: the trace is a static placeholder")
+        self.log("Not connected. Press Connect")
 
     # ------------------------------------------------------------------ build
     def _build_central(self) -> None:
@@ -150,8 +155,8 @@ class MainWindow(QMainWindow):
         file_menu.addSeparator()
         add(file_menu, "Exit", self.close)
 
-        add(bar, "Connect")                                            # PLAN step 3
-        add(bar, "Disconnect")                                         # PLAN step 3
+        add(bar, "Connect", self.connect_instrument)
+        add(bar, "Disconnect", self.disconnect_instrument).setEnabled(False)
 
         add(bar.addMenu("Setting"), "Connection settings...", self._edit_connection)
 
@@ -187,25 +192,54 @@ class MainWindow(QMainWindow):
         self.front_panel.local_pressed.connect(lambda: self._on_function_key("LOCAL"))
         self.front_panel.data_entry.connect(lambda text: self.log(f"[DATA] {text} — {NOT_WIRED}"))
         for source in (self.front_panel.sweep_key_pressed, self.display.sweep_pressed):
-            source.connect(lambda name: self.log(f"[SWEEP] {name} — {NOT_WIRED}"))
+            source.connect(self._on_sweep_key)
         self.display.menu_requested.connect(self._show_key_menu)
-        self.softkeys.soft_key_pressed.connect(
-            lambda menu, label: self.log(f"[{menu}] <{label}> — {NOT_WIRED}"))
+        self.softkeys.soft_key_pressed.connect(self._on_soft_key)
         self.softkeys.option_changed.connect(lambda *_: self.display.apply_state(self.state))
         self.panel_dock.toggleViewAction().toggled.connect(self._make_room_for_panel)
 
+        # Methods, not lambdas: Qt then runs them in the UI thread (see worker.py).
+        w = self.worker
+        w.connected.connect(self._on_connected)
+        w.disconnected.connect(self._on_disconnected)
+        w.state_changed.connect(self._on_state)
+        w.sweep_state.connect(self._on_sweep_state)
+        w.trace_ready.connect(self._on_trace)
+        w.log.connect(self._on_io)
+        w.warning.connect(self._on_warning)
+        w.error.connect(self._on_error)
+
     # ----------------------------------------------------------------- public
-    def log(self, message: str, error: bool = False) -> None:
+    def connect_instrument(self) -> None:
+        s = self.connection
+        for name in ("Connect", "Connection settings..."):
+            self.actions_by_name[name].setEnabled(False)
+        self.display.clear_traces()               # never show demo data as analyzer data
+        self.log(f"Connecting to {s.target} ...")
+        self.worker.connect_instrument(create_transport(s.demo, s.spectrum), s.address, s.timeout_s * 1000)
+
+    def disconnect_instrument(self) -> None:
+        self.worker.disconnect_instrument()
+
+    def _append_log(self, message: str, error: bool = False) -> None:
         stamp = datetime.now().strftime("%H:%M:%S")
         text = html.escape(f"{stamp}  {message}")
         self.log_view.appendHtml(f'<span style="color:{ERROR_COLOUR}">{text}</span>' if error else text)
+
+    def log(self, message: str, error: bool = False) -> None:
+        """Log line that also shows in the status bar."""
+        self._append_log(message, error)
         status = self.status_labels["message"]
         status.setText(message)
         status.setToolTip(message)
         status.setStyleSheet(f"color: {ERROR_COLOUR};" if error else "")
 
     def set_connected(self, connected: bool) -> None:
-        """Status bar only. Step 3 calls this from the worker's signals."""
+        self.is_connected = connected
+        if hasattr(self, "actions_by_name"):
+            self.actions_by_name["Connect"].setEnabled(not connected)
+            self.actions_by_name["Disconnect"].setEnabled(connected)
+            self.actions_by_name["Connection settings..."].setEnabled(not connected)
         self.status_labels["connection"].setText(
             f"Status: {'CONNECTED' if connected else 'DISCONNECTED'}")
         self.status_dot.setStyleSheet(f"color: {OK_COLOUR if connected else IDLE_COLOUR};")
@@ -218,6 +252,7 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------ events
     def closeEvent(self, event) -> None:
+        self.worker.shutdown()
         if self._settings is not None:
             self.panel_dock.hide()             # gives back the width added for the panel
             self._settings.setValue("window/geometry", self.saveGeometry())
@@ -228,8 +263,69 @@ class MainWindow(QMainWindow):
         if name in MENU_KEYS:
             self.tabs.setCurrentIndex(0)
             self.open_menu(name)
+        elif name == "LOCAL":
+            if self._check_connected():
+                self.worker.go_to_local()
+                self.log("The analyzer's own keys work again (LOCAL). Any command takes control back")
+
+    def _check_connected(self) -> bool:
+        if not self.is_connected:
+            self.log("Not connected. Press Connect", error=True)
+        return self.is_connected
+
+    def _on_sweep_key(self, kind: str) -> None:
+        if self._check_connected():
+            self.worker.sweep(kind)
+
+    def _on_soft_key(self, menu: str, label: str) -> None:
+        if menu == "SWEEP" and label in SWEEP_CODES:
+            self._on_sweep_key(label)
         else:
-            self.log(f"[{name}] — {NOT_WIRED}")
+            self.log(f"[{menu}] <{label}> — {NOT_WIRED}")
+
+    # ------------------------------------------------------- from the worker
+    @Slot(str)
+    def _on_connected(self, model: str) -> None:
+        self.set_connected(True)
+        self.log(f"Connected: {model}{' (simulator)' if self.connection.demo else ''}")
+
+    @Slot()
+    def _on_disconnected(self) -> None:
+        self.set_connected(False)
+        self._on_sweep_state("STOP")
+        self._append_log("Disconnected")
+
+    @Slot(dict)
+    def _on_state(self, values: dict) -> None:
+        self.state.update(values)
+        self._show_state()
+
+    @Slot(str)
+    def _on_sweep_state(self, name: str) -> None:
+        self.state.sweep_state = name
+        self._show_state()
+
+    def _show_state(self) -> None:
+        self.display.apply_state(self.state)
+        self.softkeys.apply_state(self.state)
+
+    @Slot(str, object, object)
+    def _on_trace(self, name: str, wavelength, level) -> None:
+        self.display.set_trace(name, wavelength, level)
+
+    @Slot(str)
+    def _on_io(self, text: str) -> None:
+        self._append_log(text)
+
+    @Slot(str)
+    def _on_warning(self, text: str) -> None:
+        self.log(text, error=True)
+
+    @Slot(str)
+    def _on_error(self, text: str) -> None:
+        self.log(text, error=True)
+        if not self.is_connected:                 # a failed Connect can be tried again
+            self.set_connected(False)
 
     def _show_key_menu(self, pos: QPoint) -> None:
         menu = build_key_menu(self, self._on_function_key, self.softkeys.menu_name)
@@ -272,11 +368,13 @@ class MainWindow(QMainWindow):
         if self._settings is None:
             return ConnectionSettings(demo=default.demo if demo is None else demo)
         s = self._settings
+        saved_spectrum = s.value("connection/spectrum", default.spectrum)
         saved_demo = s.value("connection/demo", default.demo, type=bool)
         return ConnectionSettings(
             saved_demo if demo is None else demo,
             min(30, max(0, s.value("connection/address", default.address, type=int))),
-            min(120, max(1, s.value("connection/timeout_s", default.timeout_s, type=int))))
+            min(120, max(1, s.value("connection/timeout_s", default.timeout_s, type=int))),
+            saved_spectrum if saved_spectrum in SPECTRA else default.spectrum)
 
     def apply_connection_settings(self, new: ConnectionSettings) -> None:
         self.connection = new
@@ -284,8 +382,10 @@ class MainWindow(QMainWindow):
             self._settings.setValue("connection/demo", new.demo)
             self._settings.setValue("connection/address", new.address)
             self._settings.setValue("connection/timeout_s", new.timeout_s)
+            self._settings.setValue("connection/spectrum", new.spectrum)
         self._show_target()
-        self.log(f"Connection settings: {new.target}, timeout {new.timeout_s} s")
+        detail = f"{new.spectrum} spectrum" if new.demo else f"timeout {new.timeout_s} s"
+        self.log(f"Connection settings: {new.target}, {detail}")
 
     def _show_target(self) -> None:
         self.status_labels["target"].setText(self.connection.target)

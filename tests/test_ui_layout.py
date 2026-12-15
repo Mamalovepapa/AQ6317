@@ -105,7 +105,7 @@ def test_menu_bar(window):
 def test_unfinished_menu_items_are_greyed(window):
     state = {n: a.isEnabled() for n, a in window.actions_by_name.items()}
     assert [n for n, on in state.items() if not on] == [
-        "Save CSV", "Save PNG", "Connect", "Disconnect"]
+        "Save CSV", "Save PNG", "Disconnect"]           # Disconnect: nothing is connected
 
 
 def test_fbg_report_opens_from_the_file_menu(window):
@@ -116,10 +116,10 @@ def test_fbg_report_opens_from_the_file_menu(window):
 def test_connection_settings_are_shown_and_remembered(qapp, settings):
     w = MainWindow(settings=settings)
     assert w.status_labels["target"].text() == "DEMO"
-    dialog = ConnectionDialog(ConnectionSettings(demo=False, address=7, timeout_s=15))
+    dialog = ConnectionDialog(ConnectionSettings(demo=False, address=7, timeout_s=15, spectrum="DFB laser"))
     w.apply_connection_settings(dialog.result_settings())
     assert w.status_labels["target"].text() == "GPIB0::7"
-    assert MainWindow(settings=settings).connection == ConnectionSettings(False, 7, 15)
+    assert MainWindow(settings=settings).connection == ConnectionSettings(False, 7, 15, "DFB laser")
     assert MainWindow(demo=True, settings=settings).connection.demo      # --demo wins
 
 
@@ -217,7 +217,7 @@ def test_front_panel_hidden_by_default_and_toggles(window, qapp):
 def test_sweep_buttons(window):
     assert list(window.display.sweep_buttons) == ["RPT", "SGL", "STP"]
     window.display.sweep_buttons["SGL"].click()
-    assert "[SWEEP] SINGLE" in window.log_view.toPlainText()
+    assert "Not connected" in window.status_labels["message"].text()
     assert window.display.sweep_buttons["STP"].isChecked()      # no sweep is running
     for name in QUICK_SWEEP_KEYS:
         assert window.front_panel.keys[f"SWEEP:{name}"].isEnabled()
@@ -240,9 +240,9 @@ def test_long_message_does_not_widen_the_window(window, qapp):
 
 
 def test_softkey_press_is_logged(window):
-    window.open_menu("SWEEP")
-    window.softkeys.buttons[2].click()   # SINGLE
-    assert "<SINGLE>" in window.log_view.toPlainText()
+    window.open_menu("CENTER")
+    window.softkeys.buttons[0].click()
+    assert "[CENTER] <CENTER>" in window.log_view.toPlainText()
 
 
 # --------------------------------------------------------------------- general

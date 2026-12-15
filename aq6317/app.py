@@ -79,13 +79,16 @@ def main(argv: list[str] | None = None) -> int:
         win.show()
     if args.front_panel:
         win.panel_dock.show()
+    if win.connection.demo:              # the simulator is always there: connect at once
+        win.connect_instrument()
 
     if args.screenshot:
         def shoot() -> None:
             ok = save_screenshot(win, args.screenshot)
             print(f"screenshot {'saved' if ok else 'FAILED'}: {args.screenshot}")
+            win.close()
             app.exit(0 if ok else 1)
-        QTimer.singleShot(500, shoot)
+        QTimer.singleShot(1500, shoot)
 
     return app.exec()
 

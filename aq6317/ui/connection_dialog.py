@@ -1,4 +1,4 @@
-"""Setting > Connection settings: mode, GPIB address, timeout. No I/O here."""
+"""Setting > Connection settings: mode, demo spectrum, GPIB address, timeout. No I/O here."""
 
 from __future__ import annotations
 
@@ -6,12 +6,15 @@ from dataclasses import dataclass
 
 from PySide6.QtWidgets import QComboBox, QDialog, QDialogButtonBox, QFormLayout, QSpinBox, QWidget
 
+from aq6317.instrument.simulator import SPECTRA
+
 
 @dataclass(frozen=True)
 class ConnectionSettings:
     demo: bool = True
     address: int = 1
     timeout_s: int = 10          # GPIB_COMMANDS.md: at least 10 s for long data reads
+    spectrum: str = SPECTRA[0]   # demo mode only
 
     @property
     def target(self) -> str:
@@ -29,6 +32,9 @@ class ConnectionDialog(QDialog):
         self.mode = QComboBox()
         self.mode.addItems(["Demo (simulator)", "GPIB"])
         self.mode.setCurrentIndex(0 if current.demo else 1)
+        self.spectrum = QComboBox()
+        self.spectrum.addItems(SPECTRA)
+        self.spectrum.setCurrentText(current.spectrum)
         self.address = QSpinBox()
         self.address.setRange(0, 30)
         self.address.setValue(current.address)
@@ -38,6 +44,7 @@ class ConnectionDialog(QDialog):
         self.timeout.setSuffix(" s")
         self.timeout.setValue(current.timeout_s)
         form.addRow("Mode", self.mode)
+        form.addRow("Demo spectrum", self.spectrum)
         form.addRow("GPIB address", self.address)
         form.addRow("Timeout", self.timeout)
 
@@ -51,9 +58,11 @@ class ConnectionDialog(QDialog):
         self._update_enabled()
 
     def result_settings(self) -> ConnectionSettings:
-        return ConnectionSettings(self.mode.currentIndex() == 0, self.address.value(), self.timeout.value())
+        return ConnectionSettings(self.mode.currentIndex() == 0, self.address.value(),
+                                  self.timeout.value(), self.spectrum.currentText())
 
     def _update_enabled(self) -> None:
         gpib = self.mode.currentIndex() == 1
+        self.spectrum.setEnabled(not gpib)
         self.address.setEnabled(gpib)
         self.timeout.setEnabled(gpib)

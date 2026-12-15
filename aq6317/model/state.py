@@ -1,12 +1,13 @@
 """Current settings mirror (center, span, ref level ...).
 
-Until PLAN step 3 these are placeholder values for the screen and the soft keys.
-From step 3 the driver updates them from the analyzer's `?` replies.
+The values below are only start values. After connecting, update() fills them from the
+analyzer's `?` replies (driver.read_state()).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Any
 
 TRACES = ("A", "B", "C")            # the AQ6317B has three traces
 
@@ -63,6 +64,15 @@ class InstrumentState:
         "spec_threshold": "3.0dB", "noise_mask": "OFF", "roll_avg_a": "100", "roll_avg_b": "100",
     })
 
+    def update(self, values: dict[str, Any]) -> None:
+        """Take over values read from the analyzer. Dictionaries are merged."""
+        for name, value in values.items():
+            current = getattr(self, name)            # AttributeError for an unknown name
+            if isinstance(current, dict):
+                current.update(value)
+            else:
+                setattr(self, name, value)
+
     @property
     def start_nm(self) -> float:
         return self.center_nm - self.span_nm / 2
@@ -79,6 +89,10 @@ class InstrumentState:
     def bottom_dbm(self) -> float:
         return self.top_dbm - LOG_DIVISIONS * self.scale_db_div
 
+    @property
+    def sampling_text(self) -> str:
+        return str(self.sampling_points) if self.sampling_points else "AUTO"
+
     def value_text(self, name: str) -> str:
         """Text for a soft-key value or option id (ids are used in ui/menus.py)."""
         measured = {
@@ -91,7 +105,7 @@ class InstrumentState:
             "resolution": f"{self.resolution_nm:.2f}nm",
             "sensitivity": self.sensitivity,
             "average": str(self.average),
-            "sampling": str(self.sampling_points),
+            "sampling": self.sampling_text,
             "sweep_state": self.sweep_state,
         }
         if name in measured:
