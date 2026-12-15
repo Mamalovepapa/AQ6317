@@ -15,7 +15,7 @@ from aq6317.ui.widgets import Card
 
 LATER = "Available in a later step"
 FIELD_W = 190
-CARD_W = 380
+CARD_W = 360
 
 
 def _number(decimals: int, lo: float, hi: float, suffix: str) -> QDoubleSpinBox:

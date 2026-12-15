@@ -1,4 +1,4 @@
-"""Front-panel key groups on the right, in the order of the real AQ6317B panel.
+"""Full front panel (View > Show front panel), in the order of the real AQ6317B panel.
 
 FUNCTION section layout: manual 5.1 figure (p. 5-3). Keys outside Phase 1
 (SPEC 3.3) are shown disabled with the tooltip "Not in this version".
@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
+from aq6317.ui.function_keys import OUT_OF_SCOPE_KEYS
 from aq6317.ui.menus import NOT_IN_VERSION
 from aq6317.ui.widgets import Card
 
@@ -29,8 +30,7 @@ AUX_ROWS: list[list[str | None]] = [
 QUICK_SWEEP_KEYS = ("AUTO", "REPEAT", "SINGLE", "STOP")
 OTHER_KEYS = ("LOCAL", "COPY", "FEED", "HELP")
 
-# SPEC 3.3 and keys that SPEC 3.2 does not list.
-OUT_OF_SCOPE = {"USER", "FLOPPY", "PROGRAM", "ADVANCE", "SYSTEM", "COPY", "FEED", "HELP"}
+OUT_OF_SCOPE = set(OUT_OF_SCOPE_KEYS)
 
 KEY_H = 30      # height of every normal key, so all rows line up
 GAP = 6         # gap between keys

@@ -2,7 +2,8 @@
 
     python -m aq6317.app --demo                     # demo mode (built-in simulator)
     python -m aq6317.app --gpib                     # real analyzer over GPIB
-    python -m aq6317.app --demo --screenshot out.png [--size 1600x960]
+    python -m aq6317.app                            # last used mode (demo the first time)
+    python -m aq6317.app --demo --screenshot out.png [--size 1600x960 | --maximized] [--front-panel]
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QSettings, QTimer
 from PySide6.QtGui import QFont, QFontDatabase
 from PySide6.QtWidgets import QApplication
 
@@ -23,10 +24,12 @@ WINDOWS_FONTS = Path("/mnt/c/Windows/Fonts")   # only used when run under WSL fo
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     p = argparse.ArgumentParser(prog="aq6317", description="AQ6317 / AQ6317B PC control program")
     mode = p.add_mutually_exclusive_group()
-    mode.add_argument("--demo", action="store_true", help="demo mode with the built-in simulator (default)")
+    mode.add_argument("--demo", action="store_true", help="demo mode with the built-in simulator")
     mode.add_argument("--gpib", action="store_true", help="connect to a real analyzer over GPIB")
     p.add_argument("--screenshot", metavar="PNG", help="save a screenshot of the main window and exit")
-    p.add_argument("--size", default="1600x960", help="window size WxH (default 1600x960)")
+    p.add_argument("--size", metavar="WxH", help="window size (default: last size, or half the screen)")
+    p.add_argument("--maximized", action="store_true", help="start maximized")
+    p.add_argument("--front-panel", action="store_true", help="start with the front panel shown")
     return p.parse_args(argv)
 
 
@@ -54,7 +57,7 @@ def save_screenshot(window, path: str | Path) -> bool:
 
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
-    demo = not args.gpib
+    demo = True if args.demo else False if args.gpib else None     # None: last used mode
 
     app = QApplication.instance() or QApplication(sys.argv[:1])
     app.setApplicationName("AQ6317 Control")
@@ -65,10 +68,17 @@ def main(argv: list[str] | None = None) -> int:
 
     from aq6317.ui.main_window import MainWindow   # after QApplication exists
 
-    win = MainWindow(demo=demo)
-    w, h = (int(v) for v in args.size.lower().split("x"))
-    win.resize(w, h)
-    win.show()
+    # Screenshots always start from the defaults and change no saved settings.
+    win = MainWindow(demo=demo, settings=None if args.screenshot else QSettings())
+    if args.size:
+        w, h = (int(v) for v in args.size.lower().split("x"))
+        win.resize(w, h)
+    if args.maximized:
+        win.showMaximized()
+    else:
+        win.show()
+    if args.front_panel:
+        win.panel_dock.show()
 
     if args.screenshot:
         def shoot() -> None:
