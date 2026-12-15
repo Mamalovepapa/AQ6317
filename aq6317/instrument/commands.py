@@ -118,6 +118,17 @@ CENTER = Number("CTRWL", 600, 1750, 2, "nm", label="Center")
 START = Number("STAWL", 0, 1750, 2, "nm", label="Start")
 STOP = Number("STPWL", 600, 2350, 2, "nm", label="Stop")
 SPAN = Number("SPAN", 0.5, 1200, 1, "nm", extra=(0.0,), label="Span")
+
+
+def check_edges(start: float, stop: float) -> tuple[float, float]:
+    """Start keeps stop and the other way round (p. 5-9), so together they must give a legal
+    center and span. Returns (center, span)."""
+    start, stop = START.check(start), STOP.check(stop)
+    if start >= stop:
+        raise RangeError(f"Start {start:.2f} nm must be below stop {stop:.2f} nm")
+    return CENTER.check((start + stop) / 2), SPAN.check(stop - start)
+
+
 ZERO_SPAN_TIME = Number("ZSWPT", 0, 50, 0, "s", label="0 nm sweep time")
 AUTO_CENTER = Toggle("ATCTR")
 X_UNIT = Toggle("XUNT", ("nm", "THz"))

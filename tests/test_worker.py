@@ -13,12 +13,7 @@ from aq6317.instrument.worker import InstrumentWorker
 from aq6317.ui.connection_dialog import ConnectionSettings
 
 
-def wait_until(qapp, condition, timeout=8.0):
-    end = time.monotonic() + timeout
-    while not condition():
-        assert time.monotonic() < end, "timed out"
-        qapp.processEvents()
-        time.sleep(0.005)
+from helpers import wait_until
 
 
 class Recorder(QObject):

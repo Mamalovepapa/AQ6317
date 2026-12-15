@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Callable
+
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import QFrame, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
@@ -155,6 +157,9 @@ class SoftKeyColumn(QFrame):
         self.setFixedWidth(COLUMN_WIDTH)
         self.state = state or InstrumentState()
         self._levels: list[tuple[Menu, int]] = []      # [(menu, page index), sub-level ...]
+        # Set by the window: called with (menu name, key) before the key acts on its own.
+        # Returning True means "handled, do not flip the toggle yourself".
+        self.intercept: Callable[[str, SoftKey], bool] | None = None
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 2, 0)
@@ -246,7 +251,10 @@ class SoftKeyColumn(QFrame):
         key = self.buttons[idx].key
         if key is None or not self._levels:
             return
-        self.soft_key_pressed.emit(self._levels[-1][0].name, key.label.replace("\n", " "))
+        menu_name = self._levels[-1][0].name
+        self.soft_key_pressed.emit(menu_name, key.label.replace("\n", " "))
+        if self.intercept is not None and self.intercept(menu_name, key):
+            return
         if key.states:
             now = self.state.value_text(key.value)
             new = key.states[(key.states.index(now) + 1) % len(key.states)]

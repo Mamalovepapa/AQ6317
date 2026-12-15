@@ -161,6 +161,7 @@ class SpectrumDisplay(QFrame):
             lbl = _label(unit)
             lbl.setMinimumWidth(0)
             row.addWidget(lbl)
+            self.setting_units[name] = lbl
         self.setting_labels[name] = value
 
     def _build_graph(self) -> QGridLayout:
@@ -170,6 +171,7 @@ class SpectrumDisplay(QFrame):
         g.setVerticalSpacing(3)
 
         self.setting_labels: dict[str, QLabel] = {}
+        self.setting_units: dict[str, QLabel] = {}
         bar = QHBoxLayout()
         bar.setSpacing(4)
         self._setting(bar, "dB/D", "", "dB/D", 3)
@@ -299,6 +301,7 @@ class SpectrumDisplay(QFrame):
             self.condition_labels[name].setText(f"{value:.2f}nm")
         self.condition_labels["SPAN"].setText(f"{state.span_nm:.1f}nm")
         self.setting_labels["dB/D"].setText("LIN" if state.is_linear else f"{state.scale_db_div:.1f}")
+        self.setting_units["dB/D"].setText("" if state.is_linear else "dB/D")
         self.setting_labels["RES"].setText(f"{state.resolution_nm:.2f}")
         self.setting_labels["SENS"].setText(state.sensitivity)
         self.setting_labels["AVG"].setText(str(state.average))

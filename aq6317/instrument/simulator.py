@@ -273,11 +273,9 @@ class Simulator:
 
     def _set_edge(self, name: str, value: float) -> bool:
         """START keeps STOP and the other way round; center and span follow (p. 5-9)."""
-        d = c.START if name == c.START.code else c.STOP
-        start, stop = (value, self._stop_wl) if d is c.START else (self._start_wl, value)
+        start, stop = (value, self._stop_wl) if name == c.START.code else (self._start_wl, value)
         try:
-            d.check(value)
-            center, span = c.CENTER.check((start + stop) / 2), c.SPAN.check(stop - start)
+            center, span = c.check_edges(start, stop)
         except c.RangeError:
             return False
         self._values[c.CENTER.code], self._values[c.SPAN.code] = center, span
