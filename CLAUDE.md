@@ -17,7 +17,8 @@ work completely in **demo mode** with a built-in simulator.
 - Packaging: PyInstaller, one-folder build first; one-file later if it works.
 - No LabVIEW, no Yokogawa LabVIEW driver, no web UI.
 - Not connected to the tunable laser.
-- Style: light theme from `docs/UI_STYLE.md` (same as O/E Land tunable laser UI Rev B).
+- Style: `docs/UI_STYLE.md` (look and layout of Yokogawa's AQ6370D Viewer, AQ6317B content;
+  never copy Yokogawa images, icons, logos or text, never use AQ6370 commands).
 
 ## Hard rules (these prevent the mistakes we already know about)
 1. **Never invent a GPIB command.** Every command string must come from

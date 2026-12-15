@@ -13,9 +13,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 def qapp():
     from PySide6.QtWidgets import QApplication
 
-    from aq6317.app import load_stylesheet
+    from aq6317.app import _ensure_fonts, load_stylesheet
 
     app = QApplication.instance() or QApplication([])
+    _ensure_fonts()
     app.setStyleSheet(load_stylesheet())
     return app
 

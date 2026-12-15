@@ -1,12 +1,12 @@
-"""Soft-key menus of the front-panel keys, in the analyzer's order.
+"""Soft-key menus of the front-panel keys, in the AQ6317B's own order.
 
 Source: AQ6317B manual chapter 5 (section 5.1) and docs/GPIB_COMMANDS.md
-"Soft-key menus". This module holds LABELS ONLY. Command strings live in
-aq6317/instrument/commands.py (CLAUDE.md rule 1); the wiring is PLAN steps 4-5.
+"Soft-key menus". LABELS ONLY: command strings live in
+aq6317/instrument/commands.py (CLAUDE.md rule 1).
 
-A menu is a list of pages. A page has at most 8 keys; when a menu has more than
-one page, slot 8 is the MORE n/m key, which the soft-key column adds itself, so
-such pages hold at most 7 keys. `None` is an empty slot (blank key on the analyzer).
+Tree: Menu -> pages -> up to 8 keys -> optional sub-level (another Menu).
+The MORE key is separate (9th key), so it is not part of a page. `None` is a blank key.
+`value` and `active` hold ids that InstrumentState.value_text() turns into text.
 """
 
 from __future__ import annotations
@@ -20,112 +20,215 @@ NOT_IN_VERSION = "Not in this version"
 @dataclass(frozen=True)
 class SoftKey:
     label: str
-    phase1: bool = True       # False -> shown disabled with tooltip NOT_IN_VERSION
-    toggle: bool = False      # latching key (shown reversed when on)
+    value: str | None = None                 # id of the value shown on the key
+    states: tuple[str, ...] = ()             # toggle key: all states; `value` is the one that is on
+    active: tuple[str, str] | None = None    # latched key: (id, value) that makes it "pressed"
+    entry: bool = False                      # takes a number (drawn with a pointed left edge)
+    sub: Menu | None = None                  # opens a sub-level
+    back: bool = False                       # returns from a sub-level
+    phase1: bool = True                      # False -> greyed, tooltip NOT_IN_VERSION
 
 
 Page = list[SoftKey | None]
 
+
+@dataclass(frozen=True)
+class Menu:
+    name: str
+    pages: list[Page]
+
+
 K = SoftKey  # short alias for the tables below
+ON_OFF = ("OFF", "ON")
+RETURN = K("RETURN", back=True)
 
 
-def _off(label: str) -> SoftKey:
-    return SoftKey(label, phase1=False)
+def _off(label: str, **kw) -> SoftKey:
+    return SoftKey(label, phase1=False, **kw)
 
 
-MENUS: dict[str, list[Page]] = {
-    # 5.1.1
-    "SWEEP": [[
-        K("AUTO"), K("REPEAT"), K("SINGLE"), K("STOP"),
-        K("SEGMENT\nMEASURE"), K("SEG POINT\n1001"),
-        K("SWEEP\nMKR L1-L2", toggle=True), K("SWP INTVL\nMINIMUM"),
-    ]],
-    # 5.1.2 (wavelength display mode)
-    "CENTER": [
-        [K("CENTER\n1550.00nm"), K("START WL\n1545.00nm"), K("STOP WL\n1555.00nm"),
-         K("PEAK→\nCENTER"), K("AUTO\nCENTER", toggle=True),
-         K("CENTER 1\n1310.00nm"), K("CENTER 2\n1550.00nm")],
-        [K("CENTER 3\n850.00nm"), K("CENTER 4\n980.00nm"),
-         K("CENTER 5\n1152.27nm"), K("CENTER 6\n1523.07nm")],
-    ],
-    # 5.1.4 (wavelength display mode)
-    "SPAN": [[
-        K("SPAN\n10.0nm"), K("START WL\n1545.00nm"), K("STOP WL\n1555.00nm"),
-        K("Δλ→\nSPAN"), K("0nm SWEEP\nTIME MIN"), _off("HORZN SCL\nnm THz"),
-    ]],
-    # 5.1.6
-    "LEVEL": [
-        [K("REF LEVEL\n-20.0dBm"), K("LOG SCALE\n5.0dB/D"), K("LIN SCALE"),
-         K("BASE LVL\n0.0mW"), K("PEAK→\nREF LEVEL"), K("AUTO\nREF LEVEL", toggle=True),
-         K("dBm\ndBm/nm", toggle=True)],
-        [_off("SUB LOG"), _off("SUB LIN"), _off("SUB SCALE\ndB/km"), _off("SUB SCALE\n%/D"),
-         _off("OFST LVL"), _off("LENGTH"), _off("AUTO\nSUB SCALE")],
-    ],
-    # 5.1.7
-    "SETUP": [
-        [K("RESOLN\n0.05nm"), K("SENS NORM\nRANG HOLD"), K("AVERAGE\nTIMES 1"),
-         K("SAMPLING\nAUTO", toggle=True), K("SAMPLING\nPT 1001"),
-         K("CW LIGHT\nMEASURE"), K("PLS LIGHT\nMEASURE")],
-        [K("RESOLN\nCORRECT", toggle=True), _off("TLS SYNC\nSWEEP"),
-         K("MEAS WL\nAIR VAC", toggle=True)],
-    ],
-    # 5.1.8
-    "MARKER": [
-        [K("MARKER"), K("MARKER→\nCENTER"), K("MARKER→\nREF LEVEL"), K("SET\nMARKER 1&2"),
-         K("SET MKR"), K("CLR MKR"), K("ALL MKR\nCLEAR")],
-        [K("LINE\nMARKER 1"), K("LINE\nMARKER 2"), K("LINE\nMARKER 3"), K("LINE\nMARKER 4"),
-         K("MKR L1-L2\n→SPAN"), K("SEARCH\nL1-L2", toggle=True), K("LINE MKR\nCLEAR")],
-        [K("MULTI-MKR\nDISPLAY", toggle=True), K("OFFSET\nSPACING", toggle=True),
-         K("LVL DIGIT 2"), _off("MKR LIST\nPRINT"), K("MKR AUTO\nUPDATE", toggle=True),
-         _off("MKR UNIT\nnm THz")],
-    ],
-    # 5.1.9
-    "PEAK SEARCH": [
-        [K("PEAK\nSEARCH"), K("BOTTOM\nSEARCH"), K("NEXT\nSEARCH"), K("NEXT SRCH\nRIGHT"),
-         K("NEXT SRCH\nLEFT"), K("SET\nMARKER 1&2"), K("SET MKR")],
-        [K("CLR MKR"), K("ALL MKR\nCLEAR"), K("AUTO\nSEARCH", toggle=True),
-         None, None, None, K("MODE DIFF\n3.00dB")],
-    ],
-    # 5.1.10
-    "ANALYSIS": [[
-        K("SPEC WD\nENVELOPE"), K("ANALYSIS1\nSMSR"), _off("ANALYSIS2\nEDFA NF"),
-        K("SPEC THR\n3.0dB"), K("PARAMETER\n(ENV)"), K("AUTO\nANALYSIS", toggle=True),
-        K("ALL MKR\nCLEAR"), _off("SWITCH\nDISPLAY"),
-    ]],
-    # 5.1.12
-    "DISPLAY": [[
-        K("NORMAL\nDISPLAY"), K("SPLIT\nDISPLAY"), _off("3D\nDISPLAY"), K("LABEL"),
-        K("NOISE MSK\nOFF"), K("MASK LINE\nVERT HRZN", toggle=True), K("GRAPH\nCLEAR"), None,
-    ]],
-    # 5.1.13
-    "MEMORY": [[
-        K("SAVE"), K("RECALL"), K("MEMORY\nLIST"), None, None, None, None, None,
-    ]],
+def _entry(label: str, value: str | None = None, **kw) -> SoftKey:
+    return SoftKey(label, value=value, entry=True, **kw)
+
+
+def _toggle(label: str, value: str, states: tuple[str, ...] = ON_OFF, **kw) -> SoftKey:
+    return SoftKey(label, value=value, states=states, **kw)
+
+
+def _number_dialog(name: str) -> Menu:
+    return Menu(name, [[K("SET", back=True), K("CLEAR", back=True), K("CANCEL", back=True)]])
+
+
+# ---------------------------------------------------------------- sub-levels
+PULSE_MENU = Menu("PLS LIGHT", [[
+    K("LPF MODE", active=("pulse_mode", "LPF")),
+    _entry("PEAK HOLD\nMODE", "peak_hold", active=("pulse_mode", "PEAK HOLD")),
+    K("EXT TRG\nMODE", active=("pulse_mode", "EXT TRG")), RETURN]])
+
+PARAMETER_MENUS: dict[str, Menu] = {
+    "ENVELOPE": Menu("ENVELOPE", [[_entry("ENV TH1"), _entry("ENV TH2"), _entry("ENV K"), RETURN]]),
+    "THRESH": Menu("THRESH", [[_entry("THRESH TH"), _entry("THRESH K"),
+                               _toggle("MODE FIT", "mode_fit"), RETURN]]),
+    "RMS": Menu("RMS", [[_entry("RMS TH"), _entry("RMS K"), RETURN]]),
+    "PEAK RMS": Menu("PEAK RMS", [[_entry("PK RMS TH"), _entry("PK RMS K"), RETURN]]),
+    "NOTCH": Menu("NOTCH", [[_entry("NOTCH TH"),
+                             _toggle("PEAK\nBOTTOM", "notch_side", ("PEAK", "BOTTOM")), RETURN]]),
+    "SMSR": Menu("SMSR", [[_toggle("SMSR MODE", "smsr_mode", ("1", "2")),
+                           _entry("SMSR MASK"), RETURN]]),
+    "POWER": Menu("POWER", [[_entry("PWR OFSET"), RETURN]]),
 }
 
+CALCULATE_MENU = Menu("CALCULATE C", [[
+    K("A-B→C"), K("B-A→C"), K("A-B(LIN)\n→C"), K("B-A(LIN)\n→C"), K("A+B(LIN)\n→C"), RETURN]])
+EFFECT_MENU = Menu("EFFECT C", [[
+    K("NORMALIZE\nC"), _entry("CURVE FIT\nC"), _entry("CURVE FIT\nPK C"), RETURN]])
 
-def trace_menu(active: str = "A") -> list[Page]:
-    """[TRACE] menu (5.1.11). Page 1 depends on the active trace A, B or C."""
-    if active == "A":
-        page1: Page = [K("WRITE\nA"), K("FIX\nA"), K("MAX HOLD\nA"), K("ROLL AVG\nA 100"),
-                       K("DISPLAY A\nBLANK A", toggle=True)]
-    elif active == "B":
-        page1 = [K("WRITE\nB"), K("FIX\nB"), K("MIN HOLD\nB"), K("ROLL AVG\nB 100"),
-                 K("DISPLAY B\nBLANK B", toggle=True)]
-    elif active == "C":
-        page1 = [K("WRITE\nC"), K("FIX\nC"), K("CALCULATE\nC"), K("EFFECT\nC"),
-                 K("DISPLAY C\nBLANK C", toggle=True)]
-    else:
+SPLIT_MENU = Menu("SPLIT", [[
+    _toggle("TRACE A", "split_a", ("UP", "LOW")), _toggle("TRACE B", "split_b", ("UP", "LOW")),
+    _toggle("TRACE C", "split_c", ("UP", "LOW")), _toggle("UPPER\nHOLD", "upper_hold"),
+    _toggle("LOWER\nHOLD", "lower_hold"), RETURN]])
+LABEL_MENU = Menu("LABEL", [[
+    K("→"), K("←"), K("INSERT"), K("DELETE"), K("ALL CLEAR"), K("ENTER"),
+    K("DONE", back=True), K("CANCEL", back=True)]])
+
+_LIST_KEY = _toggle("LBL LIST\nCONDTN", "memory_list", ("LBL", "CONDTN"))
+SAVE_MENU = Menu("SAVE", [[
+    _entry("SAVE\nA→MEM"), _entry("SAVE\nB→MEM"), _entry("SAVE\nC→MEM"), _LIST_KEY,
+    K("ENTER"), K("CANCEL"), RETURN]])
+RECALL_MENU = Menu("RECALL", [[
+    _entry("RECALL\nMEM→A"), _entry("RECALL\nMEM→B"), _entry("RECALL\nMEM→C"),
+    K("ENTER"), K("CANCEL"), RETURN]])
+
+
+# ------------------------------------------------- menus that depend on the state
+def trace_menu(active: str = "A") -> Menu:
+    """[TRACE] (5.1.11). Page 1 depends on the active trace A, B or C."""
+    if active not in ("A", "B", "C"):
         raise ValueError(f"active trace must be A, B or C, not {active!r}")
-    page1 += [K("ACTIVE\nTRACE ABC"), K("TRACE\nLIST")]
+    t, mode = active, f"trace_mode_{active.lower()}"
+    page1: Page = [K(f"WRITE\n{t}", active=(mode, "WRITE")), K(f"FIX\n{t}", active=(mode, "FIX"))]
+    if t == "C":
+        page1 += [K("CALCULATE\nC", sub=CALCULATE_MENU), K("EFFECT\nC", sub=EFFECT_MENU)]
+    else:
+        hold = "MAX HOLD" if t == "A" else "MIN HOLD"
+        page1 += [K(f"{hold}\n{t}", active=(mode, hold)),
+                  _entry(f"ROLL AVG\n{t}", f"roll_avg_{t.lower()}", active=(mode, "ROLL AVG"))]
+    page1 += [
+        _toggle(f"DISPLAY {t}\nBLANK {t}", f"trace_shown_{t.lower()}", (f"DISPLAY {t}", f"BLANK {t}")),
+        _toggle("ACTIVE\nTRACE", "active_trace", ("A", "B", "C")),
+        K("TRACE LIST"),
+    ]
     page2: Page = [K("TRACE\nA→B"), K("TRACE\nA→C"), K("TRACE\nB→A"),
                    K("TRACE\nB→C"), K("TRACE\nC→A"), K("TRACE\nC→B")]
-    return [page1, page2]
+    return Menu("TRACE", [page1, page2])
 
 
-MENUS["TRACE"] = trace_menu("A")
+def analysis_menu(method: str = "ENVELOPE") -> Menu:
+    """[ANALYSIS] (5.1.10). PARAMETER opens the menu of the selected method."""
+    kind = "analysis_kind"
+    return Menu("ANALYSIS", [[
+        _entry("SPEC WD", "spec_width_method", active=(kind, "SPEC WD")),
+        _entry("ANALYSIS1", "analysis1", active=(kind, "ANALYSIS1")),
+        _off("ANALYSIS2", value="analysis2"),
+        _entry("SPEC THR", "spec_threshold"),
+        K("PARAMETER", sub=PARAMETER_MENUS[method]),
+        _toggle("AUTO\nANALYSIS", "auto_analysis"),
+        K("ALL MKR\nCLEAR"), _off("SWITCH\nDISPLAY"),
+    ]])
+
+
+# ------------------------------------------------------------------ main menus
+MENUS: dict[str, Menu] = {m.name: m for m in (
+    # 5.1.1. SEGMENT MEASURE and SEG POINT are not in SPEC Phase 1.
+    Menu("SWEEP", [[
+        K("AUTO", active=("sweep_state", "AUTO")), K("REPEAT", active=("sweep_state", "REPEAT")),
+        K("SINGLE", active=("sweep_state", "SINGLE")), K("STOP", active=("sweep_state", "STOP")),
+        _off("SEGMENT\nMEASURE"), _off("SEG POINT", value="segment_point", entry=True),
+        _toggle("SWEEP\nMKR L1-L2", "sweep_mkr"), _entry("SWP INTVL", "sweep_interval"),
+    ]]),
+    # 5.1.2 (wavelength display mode)
+    Menu("CENTER", [
+        [_entry("CENTER", "center"), _entry("START WL", "start"), _entry("STOP WL", "stop"),
+         _entry("PEAK\n→CENTER"), _toggle("AUTO\nCENTER", "auto_center"),
+         _entry("CENTER 1\n1310.00nm"), _entry("CENTER 2\n1550.00nm")],
+        [_entry("CENTER 3\n850.00nm"), _entry("CENTER 4\n980.00nm"),
+         _entry("CENTER 5\n1152.27nm"), _entry("CENTER 6\n1523.07nm")],
+    ]),
+    # 5.1.4 (wavelength display mode)
+    Menu("SPAN", [[
+        _entry("SPAN", "span"), _entry("START WL", "start"), _entry("STOP WL", "stop"),
+        _entry("Δλ→SPAN"), _entry("0nm SWEEP\nTIME", "zero_span_time"),
+        _off("HORZN SCL", value="x_unit", states=("nm", "THz")),
+    ]]),
+    # 5.1.6
+    Menu("LEVEL", [
+        [_entry("REF LEVEL", "ref_level"),
+         _entry("LOG SCALE", "log_scale", active=("level_scale", "LOG")),
+         K("LIN SCALE", active=("level_scale", "LIN")), K("BASE LVL", "base_level"),
+         _entry("PEAK\n→REF LEVEL"), _toggle("AUTO\nREF LEVEL", "auto_ref"),
+         _toggle("dBm\ndBm/nm", "level_unit", ("dBm", "dBm/nm"))],
+        [_off("SUB LOG"), _off("SUB LIN"), _off("SUB SCALE\ndB/km"), _off("SUB SCALE\n%/D"),
+         _off("OFST LVL"), _off("LENGTH"), _off("AUTO\nSUB SCALE")],
+    ]),
+    # 5.1.7
+    Menu("SETUP", [
+        [_entry("RESOLN", "resolution"), _entry("SENS", "sensitivity"),
+         _entry("AVERAGE\nTIMES", "average"),
+         K("SAMPLING\nAUTO", active=("sampling_mode", "AUTO")),
+         _entry("SAMPLING\nPT", "sampling", active=("sampling_mode", "MANU")),
+         K("CW LIGHT\nMEASURE", active=("light_mode", "CW")),
+         K("PLS LIGHT\nMEASURE", active=("light_mode", "PLS"), sub=PULSE_MENU)],
+        [_toggle("RESOLN\nCORRECT", "resolution_correct"),
+         _off("TLS SYNC\nSWEEP", value="tls_sync", states=ON_OFF),
+         _toggle("MEAS WL", "meas_wl", ("AIR", "VAC"))],
+    ]),
+    # 5.1.8
+    Menu("MARKER", [
+        [_entry("MARKER"), _entry("MARKER\n→CENTER"), _entry("MARKER\n→REF LEVEL"),
+         K("SET\nMARKER 1&2"), _entry("SET MKR", sub=_number_dialog("SET MKR")),
+         _entry("CLR MKR", sub=_number_dialog("CLR MKR")), K("ALL MKR\nCLEAR")],
+        [_entry("LINE\nMARKER 1"), _entry("LINE\nMARKER 2"), _entry("LINE\nMARKER 3"),
+         _entry("LINE\nMARKER 4"), _entry("MKR L1-L2\n→SPAN"),
+         _toggle("SEARCH\nL1-L2", "search_l1l2"), K("LINE MKR\nCLEAR")],
+        [_toggle("MULTI-MKR\nDISPLAY", "multi_marker"),
+         _toggle("OFFSET\nSPACING", "marker_diff", ("OFFSET", "SPACING")),
+         _entry("LVL DIGIT", "level_digit"), _off("MKR LIST\nPRINT"),
+         _toggle("MKR AUTO\nUPDATE", "marker_update"),
+         _off("MKR UNIT", value="marker_unit", states=("nm", "THz"))],
+    ]),
+    # 5.1.9
+    Menu("PEAK SEARCH", [
+        [_entry("PEAK\nSEARCH", active=("search_kind", "PEAK")),
+         _entry("BOTTOM\nSEARCH", active=("search_kind", "BOTTOM")), _entry("NEXT\nSEARCH"),
+         _entry("NEXT SRCH\nRIGHT"), _entry("NEXT SRCH\nLEFT"), K("SET\nMARKER 1&2"),
+         _entry("SET MKR", sub=_number_dialog("SET MKR"))],
+        [_entry("CLR MKR", sub=_number_dialog("CLR MKR")), K("ALL MKR\nCLEAR"),
+         _toggle("AUTO\nSEARCH", "auto_search"), None, None, None,
+         _entry("MODE DIFF", "mode_diff")],
+    ]),
+    analysis_menu(),
+    trace_menu(),
+    # 5.1.12
+    Menu("DISPLAY", [[
+        K("NORMAL\nDISPLAY", active=("display_mode", "NORMAL")),
+        K("SPLIT\nDISPLAY", active=("display_mode", "SPLIT"), sub=SPLIT_MENU),
+        _off("3D\nDISPLAY"), K("LABEL", sub=LABEL_MENU), _entry("NOISE MSK", "noise_mask"),
+        _toggle("MASK LINE", "mask_line", ("VERT", "HRZN")), K("GRAPH\nCLEAR"),
+    ]]),
+    # 5.1.13
+    Menu("MEMORY", [[K("SAVE", sub=SAVE_MENU), K("RECALL", sub=RECALL_MENU), K("MEMORY\nLIST")]]),
+)}
 
 # Front-panel key groups of SPEC 3.2 that open a soft-key menu.
 # (LOCAL is a direct key without a menu.)
-MENU_KEYS = ("SWEEP", "CENTER", "SPAN", "LEVEL", "SETUP", "MARKER",
-             "PEAK SEARCH", "ANALYSIS", "TRACE", "DISPLAY", "MEMORY")
+MENU_KEYS = ("CENTER", "SPAN", "LEVEL", "SETUP", "SWEEP", "TRACE", "DISPLAY",
+             "MARKER", "PEAK SEARCH", "ANALYSIS", "MEMORY")
+
+
+def walk(menu: Menu):
+    """Yield a menu and all its sub-levels."""
+    yield menu
+    for page in menu.pages:
+        for key in page:
+            if key is not None and key.sub is not None:
+                yield from walk(key.sub)

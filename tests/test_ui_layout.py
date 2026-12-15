@@ -1,94 +1,254 @@
-"""PLAN step 2: layout checks (no instrument logic yet)."""
+"""PLAN step 2b: main window layout (no instrument logic yet)."""
+
+import subprocess
+import sys
 
 import pytest
+from PySide6.QtCore import QPoint, QRect, QSettings, QSize
+from PySide6.QtGui import QContextMenuEvent
 
+from aq6317.ui.connection_dialog import ConnectionDialog, ConnectionSettings
 from aq6317.ui.front_panel import OUT_OF_SCOPE, QUICK_SWEEP_KEYS
-from aq6317.ui.menus import MENU_KEYS, MENUS, NOT_IN_VERSION, SOFTKEY_SLOTS, trace_menu
+from aq6317.ui.function_keys import FUNCTION_KEYS, OUT_OF_SCOPE_KEYS, build_key_menu
+from aq6317.ui.main_window import MIN_SIZE, MainWindow, default_window_size
+from aq6317.ui.menus import NOT_IN_VERSION
 
 # SPEC 3.2 key groups
-SPEC_KEYS = ["SWEEP", "CENTER", "SPAN", "LEVEL", "SETUP", "MARKER", "PEAK SEARCH",
-             "ANALYSIS", "TRACE", "DISPLAY", "MEMORY", "LOCAL"]
+SPEC_KEYS = {"SWEEP", "CENTER", "SPAN", "LEVEL", "SETUP", "MARKER", "PEAK SEARCH",
+             "ANALYSIS", "TRACE", "DISPLAY", "MEMORY", "LOCAL"}
 
 
-def test_every_spec_key_exists_and_is_enabled(window):
-    for name in SPEC_KEYS:
-        key = window.front_panel.keys[name]
-        assert key.isEnabled(), name
+@pytest.fixture
+def settings(tmp_path):
+    return QSettings(str(tmp_path / "test.ini"), QSettings.Format.IniFormat)
 
 
-def test_out_of_scope_keys_disabled_with_tooltip(window):
-    for name in OUT_OF_SCOPE:
-        key = window.front_panel.keys[name]
-        assert not key.isEnabled(), name
-        assert key.toolTip() == NOT_IN_VERSION
+def rect_in(window, widget) -> QRect:
+    return QRect(widget.mapTo(window, QPoint(0, 0)), widget.size())
 
 
-def test_quick_sweep_keys(window):
+# ------------------------------------------------------------------- A. window
+@pytest.mark.parametrize("screen,expected", [
+    ((2560, 1400), (1280, 700)),      # half the screen
+    ((1920, 1040), (960, 670)),       # half the width; height not below the comfortable size
+    ((1366, 728), (800, 670)),
+    ((700, 600), (700, 600)),         # never larger than the screen
+])
+def test_default_size_is_about_half_the_screen(screen, expected):
+    assert default_window_size(QRect(0, 0, *screen)) == QSize(*expected)
+
+
+def test_window_starts_with_the_default_size(window):
+    assert window.size() == default_window_size(window.screen().availableGeometry())
+
+
+@pytest.mark.parametrize("size", [(640, 520), (800, 670), (1280, 720), (1900, 1000)])
+def test_resizes_without_overlapping_widgets(window, qapp, size):
+    window.resize(*size)
+    qapp.processEvents()
+    assert (window.width(), window.height()) == size       # nothing forces a larger window
+    d = window.display
+    groups = [
+        [d, window.softkeys, window.key_bar, window.menuBar(), window.statusBar()],
+        [*window.softkeys.buttons, window.softkeys.title, window.softkeys.more],
+        list(window.key_bar.keys.values()),
+        [d.lbl_title, d.lbl_clock, d.data_area, d.trace_box, d.plot, d.level_axis,
+         *d.setting_labels.values(), *d.condition_labels.values(),
+         *d.axis_labels.values(), *d.sweep_buttons.values()],
+    ]
+    inside = QRect(0, 0, *size)
+    for group in groups:
+        rects = [rect_in(window, w) for w in group]
+        for i, r in enumerate(rects):
+            assert inside.contains(r), group[i]
+            for j in range(i):
+                assert not r.intersects(rects[j]), (group[i], group[j])
+
+
+def test_fixed_text_is_not_clipped_at_minimum_size(window, qapp):
+    window.resize(MIN_SIZE)
+    qapp.processEvents()
+    d = window.display
+    for lbl in (d.lbl_title, d.lbl_clock, *d.trace_rows.values(), *d.setting_labels.values(),
+                *d.condition_labels.values(), *d.axis_labels.values()):
+        assert lbl.width() >= lbl.fontMetrics().horizontalAdvance(lbl.text()), lbl.text()
+
+
+def test_softkey_column_keeps_its_width_and_display_grows(window, qapp):
+    window.resize(MIN_SIZE)
+    qapp.processEvents()
+    column, display = window.softkeys.width(), window.display.width()
+    window.resize(1400, 900)
+    qapp.processEvents()
+    assert window.softkeys.width() == column
+    assert window.display.width() - display == 1400 - MIN_SIZE.width()
+
+
+def test_window_size_is_remembered(qapp, settings):
+    first = MainWindow(demo=True, settings=settings)
+    first.show()
+    first.resize(700, 560)
+    first.close()
+    second = MainWindow(demo=True, settings=settings)
+    assert second.size() == QSize(700, 560)
+
+
+# ----------------------------------------------------------------- B. menu bar
+def test_menu_bar(window):
+    assert [a.text() for a in window.menuBar().actions()] == [
+        "File", "Connect", "Disconnect", "Setting", "View", "Help"]
+    file_menu = window.menuBar().actions()[0].menu()
+    assert [a.text() for a in file_menu.actions() if a.text()] == [
+        "Save CSV", "Save PNG", "FBG Report", "Exit"]
+
+
+def test_unfinished_menu_items_are_greyed(window):
+    state = {n: a.isEnabled() for n, a in window.actions_by_name.items()}
+    assert [n for n, on in state.items() if not on] == [
+        "Save CSV", "Save PNG", "Connect", "Disconnect"]
+
+
+def test_fbg_report_opens_from_the_file_menu(window):
+    window.actions_by_name["FBG Report"].trigger()
+    assert window.tabs.tabText(window.tabs.currentIndex()) == "FBG Report"
+
+
+def test_connection_settings_are_shown_and_remembered(qapp, settings):
+    w = MainWindow(settings=settings)
+    assert w.status_labels["target"].text() == "DEMO"
+    dialog = ConnectionDialog(ConnectionSettings(demo=False, address=7, timeout_s=15))
+    w.apply_connection_settings(dialog.result_settings())
+    assert w.status_labels["target"].text() == "GPIB0::7"
+    assert MainWindow(settings=settings).connection == ConnectionSettings(False, 7, 15)
+    assert MainWindow(demo=True, settings=settings).connection.demo      # --demo wins
+
+
+# ------------------------------------------------------------------- C. screen
+def test_trace_status_shows_a_b_c_only(window):
+    rows = window.display.trace_rows
+    assert list(rows) == ["A", "B", "C"]
+    assert [" ".join(r.text().split()) for r in rows.values()] == [
+        "A:WRITE /DSP", "B:FIX /BLK", "C:FIX /BLK"]
+
+
+def test_graph_is_10_by_8_with_ref_at_the_top(window):
+    (x0, x1), (y0, y1) = window.display.plot.getPlotItem().vb.viewRange()
+    s = window.state
+    assert (x0, x1) == pytest.approx((s.start_nm, s.stop_nm))
+    assert y1 == pytest.approx(s.ref_level_dbm)
+    assert y0 == pytest.approx(s.ref_level_dbm - 8 * s.scale_db_div)
+    assert len(window.display.grid_x) == 10 - 1
+    assert len(window.display.grid_y) == 8 - 1
+
+
+def test_screen_text_follows_the_state(window):
+    d = window.display
+    assert d.condition_labels["START"].text() == "1545.00nm"
+    assert d.setting_labels["SENS"].text() == "NORM HOLD"
+    assert d.axis_labels["div"].text() == "1.00"
+
+
+def test_blank_soft_key_hides_the_trace(window):
+    window.open_menu("TRACE")
+    key = next(b for b in window.softkeys.buttons if b.property("key_label") == "DISPLAY A\nBLANK A")
+    key.click()
+    assert not window.display.curves["A"].isVisible()
+    assert window.display.trace_rows["A"].text().endswith("/BLK")
+
+
+# ---------------------------------------------------------- D/E. keys and panel
+def test_eight_soft_keys_and_more(window):
+    assert len(window.softkeys.buttons) == 8
+    window.key_bar.keys["LEVEL"].click()
+    assert window.softkeys.title.text() == "LEVEL"
+    assert window.softkeys.more.text() == "MORE 1/2"
+
+
+def test_function_keys_cover_the_spec(window):
+    assert set(FUNCTION_KEYS) == SPEC_KEYS
+    for name in FUNCTION_KEYS:
+        assert window.key_bar.keys[name].isEnabled(), name
+        assert window.front_panel.keys[name].isEnabled(), name
+
+
+def test_out_of_scope_keys_are_disabled_everywhere(window):
+    for name in OUT_OF_SCOPE_KEYS:
+        for key in (window.key_bar.keys[name], window.front_panel.keys[name]):
+            assert not key.isEnabled(), name
+            assert key.toolTip() == NOT_IN_VERSION
+    actions = {a.text(): a for a in build_key_menu(window, lambda n: None).actions() if a.text()}
+    assert {n for n, a in actions.items() if not a.isEnabled()} == OUT_OF_SCOPE
+    assert {n for n, a in actions.items() if a.isEnabled()} == SPEC_KEYS
+
+
+def test_right_click_on_the_plot_opens_the_key_menu(window, qapp):
+    seen = []
+    window.display.menu_requested.disconnect()
+    window.display.menu_requested.connect(seen.append)
+    target = window.display.plot.viewport()
+    qapp.sendEvent(target, QContextMenuEvent(
+        QContextMenuEvent.Reason.Mouse, QPoint(20, 20), target.mapToGlobal(QPoint(20, 20))))
+    assert len(seen) == 1
+
+
+def test_all_ways_to_open_a_menu_stay_in_step(window):
+    window.front_panel.keys["SETUP"].click()
+    assert window.softkeys.menu_name == "SETUP"
+    assert window.key_bar.keys["SETUP"].isChecked()
+    window.key_bar.keys["SPAN"].click()
+    assert window.front_panel.keys["SPAN"].isChecked()
+    assert not window.key_bar.keys["SETUP"].isChecked()
+
+
+def test_front_panel_hidden_by_default_and_toggles(window, qapp):
+    action = window.actions_by_name["Show front panel"]
+    assert action.isCheckable() and not action.isChecked()
+    assert not window.front_panel.isVisible()
+    window.resize(MIN_SIZE)
+    action.trigger()
+    qapp.processEvents()
+    assert window.front_panel.isVisible()
+    action.trigger()
+    qapp.processEvents()
+    assert not window.front_panel.isVisible()
+    assert window.size() == MIN_SIZE
+
+
+def test_sweep_buttons(window):
+    assert list(window.display.sweep_buttons) == ["RPT", "SGL", "STP"]
+    window.display.sweep_buttons["SGL"].click()
+    assert "[SWEEP] SINGLE" in window.log_view.toPlainText()
+    assert window.display.sweep_buttons["STP"].isChecked()      # no sweep is running
     for name in QUICK_SWEEP_KEYS:
         assert window.front_panel.keys[f"SWEEP:{name}"].isEnabled()
-    assert window.front_panel.keys["SWEEP:STOP"].property("role") == "stop"
 
 
-def test_every_menu_key_has_a_menu():
-    assert set(MENU_KEYS) == set(SPEC_KEYS) - {"LOCAL"}
-    for name in MENU_KEYS:
-        assert MENUS[name], name
+# --------------------------------------------------------------- F. status, log
+def test_status_bar(window):
+    labels = window.status_labels
+    assert labels["connection"].text() == "Status: DISCONNECTED"
+    assert labels["target"].text() == "DEMO"
+    window.log("something failed", error=True)
+    assert labels["message"].text() == "something failed"
 
 
-@pytest.mark.parametrize("name", MENU_KEYS)
-def test_menu_pages_fit_the_softkey_column(name):
-    pages = MENUS[name]
-    limit = SOFTKEY_SLOTS - 1 if len(pages) > 1 else SOFTKEY_SLOTS
-    for page in pages:
-        assert 1 <= len(page) <= limit
-
-
-@pytest.mark.parametrize("active", ["A", "B", "C"])
-def test_trace_menu_per_active_trace(active):
-    page1 = trace_menu(active)[0]
-    assert any(k and k.label.endswith(active) for k in page1)
-
-
-def test_function_key_opens_its_menu(window):
-    window.front_panel.keys["LEVEL"].click()
-    assert window.softkeys.menu_name == "LEVEL"
-    assert window.softkeys.buttons[0].text().startswith("REF LEVEL")
-    assert window.softkeys.buttons[-1].text() == "MORE 1/2"
-
-
-def test_more_key_cycles_pages(window):
-    window.front_panel.keys["MARKER"].click()
-    more = window.softkeys.buttons[-1]
-    assert more.text() == "MORE 1/3"
-    more.click()
-    assert more.text() == "MORE 2/3"
-    assert window.softkeys.buttons[0].text() == "LINE\nMARKER 1"
-    more.click()
-    more.click()
-    assert more.text() == "MORE 1/3"
-
-
-def test_phase2_softkeys_disabled_with_tooltip(window):
-    window.front_panel.keys["SPAN"].click()
-    horzn = next(b for b in window.softkeys.buttons if b.text().startswith("HORZN"))
-    assert not horzn.isEnabled()
-    assert horzn.toolTip() == NOT_IN_VERSION
+def test_long_message_does_not_widen_the_window(window, qapp):
+    window.resize(MIN_SIZE)
+    window.log("x" * 500)
+    qapp.processEvents()
+    assert window.width() == MIN_SIZE.width()
 
 
 def test_softkey_press_is_logged(window):
-    window.front_panel.keys["SWEEP"].click()
+    window.open_menu("SWEEP")
     window.softkeys.buttons[2].click()   # SINGLE
     assert "<SINGLE>" in window.log_view.toPlainText()
 
 
-def test_display_ranges_follow_state(window):
-    vb = window.display.plot.getPlotItem().vb
-    (x0, x1), (y0, y1) = vb.viewRange()
-    s = window.state
-    assert x0 == pytest.approx(s.start_nm)
-    assert x1 == pytest.approx(s.stop_nm)
-    assert y1 == pytest.approx(s.ref_level_dbm)
-    assert y0 == pytest.approx(s.ref_level_dbm - 10 * s.scale_db_div)
+# --------------------------------------------------------------------- general
+def test_ui_does_not_import_visa():
+    code = "import sys, aq6317.ui.main_window; sys.exit('pyvisa' in sys.modules)"
+    assert subprocess.run([sys.executable, "-c", code]).returncode == 0
 
 
 def test_screenshot(window, tmp_path):
@@ -99,21 +259,10 @@ def test_screenshot(window, tmp_path):
     assert out.stat().st_size > 10_000
 
 
-def test_ampersand_is_not_a_shortcut_marker(window):
-    """"SET MARKER 1&2" must show as 1&2, not as "12" with an underlined 2."""
-    window.front_panel.keys["MARKER"].click()
-    key = next(b for b in window.softkeys.buttons if "MARKER 1" in b.text() and "SET" in b.text())
-    assert key.text() == "SET\nMARKER 1&&2"        # Qt displays "&&" as one "&"
-    assert key.property("key_label") == "SET\nMARKER 1&2"
-    key.click()
-    assert "<SET MARKER 1&2>" in window.log_view.toPlainText()
-
-
 def test_stylesheet_placeholders_resolved():
     from aq6317.app import ICON_DIR, load_stylesheet
 
-    css = load_stylesheet()
-    assert "@ICONS@" not in css
+    assert "@ICONS@" not in load_stylesheet()
     assert (ICON_DIR / "chevron-down.svg").is_file()
 
 
@@ -121,6 +270,5 @@ def test_every_panel_uses_the_same_title_style(window):
     from aq6317.ui.widgets import Card
 
     cards = window.findChildren(Card)
-    titles = {c.title_label.text() for c in cards}
-    assert {"FUNCTION", "DATA ENTRY", "SYSTEM", "SWEEP"} <= titles
+    assert {"FUNCTION", "DATA ENTRY", "SYSTEM", "SWEEP"} <= {c.title_label.text() for c in cards}
     assert all(c.title_label.objectName() == "cardTitle" for c in cards)

@@ -1,10 +1,17 @@
-# UI style (same family as the O/E Land tunable laser UI, Rev B, sent 2026-12-07)
+# UI style
 
-## Colours
+Style reference since step 2b (client request, Dec 2026): the look and layout of Yokogawa's
+**AQ6370D Viewer** PC program. We copy the layout only:
+- The analyzer is still the AQ6317B. No AQ6370 commands, menus or functions.
+- No Yokogawa images, icons, logos or help text. Everything is drawn with Qt.
+- The reference screenshots stay on the PC (`reference/aq6370_ui_reference/`, git-ignored).
+
+Menus, dialogs, the FBG Report tab and the optional front panel keep the light theme of the
+O/E Land tunable laser UI (Rev B).
+
+## Colours: light theme
 | Token | Hex | Use |
 |---|---|---|
-| header-top | #0F2742 | title bar gradient start |
-| header-bottom | #16365A | title bar gradient end |
 | background | #F2F5F9 | window background |
 | panel | #FFFFFF | key panels, cards |
 | accent | #1F6FD1 | selected key, focus, primary buttons |
@@ -14,23 +21,45 @@
 | text | #1B2430 | main text |
 | text-muted | #5B6775 | labels |
 
+## Colours: analyzer page
+| Token | Hex | Use |
+|---|---|---|
+| frame | #33386B | blue frame around screen, soft keys and function keys |
+| key | #5C62C4 | soft keys, function keys, RPT/SGL/STP |
+| key-active | #0B0D38 | latched key (STOP when stopped, selected function key) |
+| state-on | #FF9A1F | highlighted state of a toggle key ("OFF ON") |
+| value | #FFE94A | values on keys and on the screen |
+
 ## Display screen
-- Screen background: very dark (#0B1420) like an instrument screen, grid #2A3A4D.
-- Trace A #F2C94C (yellow), trace B #56CCF2 (cyan), trace C #EB5757 (red-pink).
-- Markers white; line markers dashed #9AA7B6.
-- Text on screen: monospace, 11–12 px.
+- Black (#000000), white 1 px borders, grid #5A5A5A dashed.
+- Trace A #FFFF00 (yellow), trace B #FF4FD8 (magenta), trace C #00E676 (green).
+  The active trace is highlighted in the trace status box.
+- Settings and axis values: black text in white boxes.
+- Markers white; line markers dashed #B9BEE8.
+- Text: Consolas, 9-20 px, scales with the window.
 
 ## Fonts
-Segoe UI 10 pt for UI, 9 pt for labels; Consolas for numbers on the screen and log.
+Segoe UI 10 pt for UI, 9 pt for labels; Consolas for the screen, keys and log.
 
 ## Layout
-- Left: display (about 65% width). Under it: data line (marker readout, analysis results).
-- Right of display: soft-key column (8 soft keys, like the analyzer).
-- Far right: key groups in the order of the real front panel; SWEEP keys at the bottom right
-  (AUTO, REPEAT, SINGLE, STOP — STOP in error colour).
-- Top: toolbar (Connect, Demo/GPIB, Save CSV, Save PNG, Report, Local).
-- Bottom: status bar (connection, model, address, sweep state, last error).
-- Keys: rounded 6 px, 1 px border #C9D3DE, hover tint, selected = accent fill + white text.
+- Window: starts at about half the screen (not below 800 x 670 if the screen allows),
+  minimum 640 x 520, resizable to full screen. Last size and position are remembered.
+- Menu bar: File | Connect | Disconnect | Setting | View | Help. Unfinished items are greyed.
+- Tabs: Analyzer, FBG Report.
+- Screen, top to bottom: title + date/time; marker data (left) and trace status A/B/C (right);
+  `<MEAS CONDITION>` START STOP CENTER SPAN; settings bar dB/D RES SENS AVG SMPL;
+  graph 10 x 8 with level labels on the left; start / center / nm/D / stop;
+  pointer readout (left) and RPT SGL STP (right).
+- REF level = top line of the graph. One constant sets this: `REF_DIVISIONS_FROM_TOP` in
+  `aq6317/model/state.py`. Note: the real AQ6317B draws REF 2 divisions below the top in LOG
+  scale (manual p. 5-21); set the constant to 2 to match it.
+- Right of the screen, fixed width: 8 soft keys, menu name, MORE x/y.
+  Key shapes: pointed left edge = takes a value; corner mark = opens a sub-level.
+- Under the screen: compact function-key row (reflows when narrow). The same keys open with a
+  right-click on the screen. Out-of-scope keys are greyed.
+- View > Show front panel: the full front panel in a dock on the right (off by default).
+- View > Show log: log dock at the bottom (off by default).
+- Status bar: dot + "Status: CONNECTED / DISCONNECTED" | DEMO or GPIB0::address | last message.
 
-## Before building the full UI
-Send a screenshot of the layout (PLAN step 2) to the team for approval.
+## Approval
+Send the step 2b screenshots (`docs/screenshots/step2b_*.png`) to the team for approval.

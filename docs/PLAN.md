@@ -1,6 +1,28 @@
 # Build plan (Phase 1 demo by 2027-01-11, 3 h per working day)
 
 Holidays skipped: Dec 24, 25, 30, 31, Jan 1. Weekends skipped.
+
+## Status (updated 2026-12-15)
+| Step | Status | Rough share of Phase 1 |
+|---|---|---|
+| 0 Set up | mostly done; Windows Python 3.12 still to install | 5% |
+| 1 Command map check | done | 5% |
+| 2 / 2b Layout and AQ6370D-style restyle | done, waiting for Brian's approval of the screenshots | 15% |
+| 2c Front panel restyle (optional) | planned | 1% |
+| 3 Transport, simulator, driver, worker thread | next | 25% |
+| 4 Wire SWEEP / CENTER / SPAN / LEVEL / SETUP, value-entry pop-up | not started | 15% |
+| 5 Markers, peak search, analysis, trace, display, memory | not started | 15% |
+| 6 PC functions: Save CSV / PNG, FBG report, Connect / Disconnect | not started | 10% |
+| 7 Package (.exe) and test | not started | 9% |
+About 25% of Phase 1 is done (estimate by planned hours). None of the instrument functions work yet.
+
+Open items before or during step 3:
+- Install Windows Python 3.12 (64-bit); needed for VISA work and the .exe.
+- Ask Brian: REF level on the top line (as built) or two divisions down like the real AQ6317B
+  (one constant, `REF_DIVISIONS_FROM_TOP` in `aq6317/model/state.py`).
+- Ask Brian for the AQ6317B datasheet, to check parameter ranges and make the simulator realistic.
+- Ask Brian what the old AQ631xOPT V2 program or the analyzer screen could not do (decides priorities).
+
 Each step: give Claude Code the prompt, review the change, run the checks, commit.
 If a step runs late, tell Brian early; do not skip the checks.
 
@@ -37,6 +59,21 @@ Prompt:
 Check: run `python -m aq6317.app --demo`, save screenshot, **send it to Brian/team
 for approval** (main approval point). Commit.
 
+## Step 2b — Restyle after client review (Dec 15) — DONE
+Client feedback on step 2: follow the style of Yokogawa's AQ6370D Viewer, and start at about
+half the computer screen. Done: new screen layout, menu bar, 8 soft keys + MORE with sub-levels,
+function-key row and right-click menu, RPT/SGL/STP, optional front panel, status bar.
+Layout and colours: UI_STYLE.md. Screenshots: `docs/screenshots/step2b_*.png`.
+Left for later steps (greyed now): Connect / Disconnect (step 3), Save CSV / Save PNG (step 6).
+Check: send the screenshots to Brian/team for approval.
+
+## Step 2c — Front panel restyle (optional, small)
+The full front panel (View > Show front panel) still has the old light style from step 2.
+Restyle it in the blue key style of the analyzer page. Keep it, because the DATA ENTRY block
+(keypad, ENTER, step keys, knob) is the only place to type a value until step 4 adds the pop-up.
+Its FUNCTION and SWEEP cards duplicate the key row and RPT/SGL/STP; remove them later only if
+Brian asks. Retake `step2b_frontpanel.png` and the Word update file afterwards.
+
 ## Step 3 — Transport, simulator, driver (Dec 18–22)
 Prompt:
 > Implement instrument/commands.py (from docs/GPIB_COMMANDS.md only), transport.py
@@ -51,6 +88,8 @@ Prompt:
 > Wire SWEEP, CENTER, SPAN, LEVEL, SETUP keys and their soft keys to the driver.
 > Display updates from trace_ready; status bar shows sweep state. Read back every
 > setting with its ? query and show it on the screen labels.
+> Add a small value-entry pop-up for soft keys that take a number (the keypad is in the
+> front panel, which is hidden by default since step 2b).
 Check: TEST_CHECKLIST demo items 1–8. Commit.
 
 ## Step 5 — Markers, peak search, analysis, trace, display, memory (Jan 4–6)

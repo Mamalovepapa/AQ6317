@@ -14,30 +14,45 @@ QToolTip {
     background: #1B2430; color: #FFFFFF; border: none; padding: 4px 8px; font-size: 9pt;
 }
 
-/* ---- title bar ---- */
-#header {
-    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #0F2742, stop:1 #16365A);
-}
-#headerTitle { color: #FFFFFF; font-size: 13pt; font-weight: 600; }
-#headerSub   { color: #C9D3DE; font-size: 9pt; padding-left: 6px; }
+/* ---- menu bar, pop-up menus ---- */
+QMenuBar { background: #FFFFFF; border-bottom: 1px solid #C9D3DE; padding: 1px 4px; }
+QMenuBar::item { background: transparent; padding: 4px 10px; border-radius: 4px; }
+QMenuBar::item:selected { background: #EAF2FC; }
+QMenuBar::item:disabled { color: #A7B1BC; }
+QMenu { background: #FFFFFF; border: 1px solid #C9D3DE; padding: 4px; }
+QMenu::item { padding: 4px 28px 4px 26px; border-radius: 4px; }
+QMenu::item:selected { background: #1F6FD1; color: #FFFFFF; }
+QMenu::item:disabled { background: transparent; color: #A7B1BC; }
+QMenu::separator { height: 1px; background: #E4EAF1; margin: 4px 6px; }
 
-#header QPushButton[role="tool"] {
-    background: rgba(255, 255, 255, 0.08); color: #FFFFFF; border-color: #3C5A80; padding: 3px 12px;
+/* ---- analyzer page: blue instrument frame (screen colours are set in display.py) ---- */
+#analyzerPage, #functionKeys, #softkeys { background: #33386B; border: none; }
+#softkeys #menuName {
+    background: #0B0D38; color: #FFFFFF; border: 1px solid #C5C9F2;
+    font-family: "Consolas"; font-size: 9pt;
 }
-#header QPushButton[role="tool"]:hover   { background: rgba(255, 255, 255, 0.18); }
-#header QPushButton[role="tool"]:checked { background: #1F6FD1; border-color: #1F6FD1; }
+QPushButton[role="barKey"], QPushButton[role="sweepButton"] {
+    background: #5C62C4; color: #FFFFFF; border: 1px solid #8E93DC; border-radius: 2px;
+    padding: 0; font-family: "Consolas"; font-size: 8pt;
+}
+QPushButton[role="sweepButton"] { color: #FFE94A; font-size: 9pt; }
+QPushButton[role="barKey"]:hover, QPushButton[role="sweepButton"]:hover { background: #6D73D2; }
+QPushButton[role="barKey"]:checked, QPushButton[role="sweepButton"]:checked {
+    background: #0B0D38; border-color: #FFFFFF;
+}
+QPushButton[role="barKey"]:disabled { background: #454A86; color: #8388C4; border-color: #555AA0; }
 
 /* ---- tabs ---- */
 QTabWidget::pane { border: none; }
 QTabBar::tab {
     background: #E4EAF1; color: #5B6775;
-    padding: 6px 18px; border: 1px solid #C9D3DE; border-bottom: none;
+    padding: 3px 14px; border: 1px solid #C9D3DE; border-bottom: none;
     border-top-left-radius: 6px; border-top-right-radius: 6px; margin-right: 2px;
 }
 QTabBar::tab:selected { background: #F2F5F9; color: #1B2430; font-weight: 600; }
 
 /* ---- cards: one style for every panel title ---- */
-#card, #softkeys {
+#card {
     background: #FFFFFF;
     border: 1px solid #C9D3DE;
     border-radius: 8px;
@@ -80,10 +95,6 @@ QPushButton[role="stop"] {
 }
 QPushButton[role="stop"]:hover { background: #E04B4B; }
 
-/* soft keys: tall, like the analyzer */
-QPushButton[role="softkey"] { font-size: 9pt; padding: 2px; }
-QPushButton[role="softkey"][blank="true"] { background: #F7F9FB; border: 1px dashed #DDE3EA; }
-
 /* ---- inputs ---- */
 QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox, QDateTimeEdit {
     background: #FFFFFF;
@@ -106,22 +117,18 @@ QComboBox QAbstractItemView {
     selection-color: #FFFFFF; outline: none;
 }
 
-/* ---- data line, log ---- */
-#dataLine {
-    background: #FFFFFF;
-    border: 1px solid #C9D3DE;
-    border-radius: 6px;
-    padding: 6px 10px;
-}
-QPlainTextEdit#log { background: #FFFFFF; border: 1px solid #C9D3DE; border-radius: 6px; padding: 2px 4px; }
+/* ---- docks ---- */
+QDockWidget { font-size: 9pt; }
+QDockWidget::title { background: #E4EAF1; padding: 4px 8px; }
+QPlainTextEdit#log { font-family: "Consolas"; font-size: 9pt; background: #FFFFFF; border: 1px solid #C9D3DE; border-radius: 6px; padding: 2px 4px; }
 #panelScroll, #panelScroll > QWidget > QWidget { background: #F2F5F9; }
 
 /* ---- status bar ---- */
 QStatusBar { background: #FFFFFF; border-top: 1px solid #C9D3DE; }
 QStatusBar::item { border: none; }
 QStatusBar QLabel { color: #5B6775; padding: 0 12px; font-size: 9pt; border-left: 1px solid #E4EAF1; }
-QStatusBar QLabel#status_connection { border-left: none; }
-QStatusBar QLabel#status_error { color: #D23A3A; }
+QStatusBar QLabel#status_dot { border-left: none; padding: 0 0 0 10px; font-size: 11pt; }
+QStatusBar QLabel#status_connection { border-left: none; padding-left: 4px; }
 
 /* ---- scroll bars ---- */
 QScrollBar:vertical { background: transparent; width: 10px; margin: 0; }

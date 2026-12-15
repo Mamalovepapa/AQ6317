@@ -32,6 +32,7 @@ so the project rules apply to every session.
 python -m pip install -r requirements.txt
 python -m aq6317.app --demo                                   # start in demo mode
 python -m aq6317.app --demo --screenshot shot.png             # save a screenshot and exit
+                                                              # (add --maximized or --front-panel)
 python -m pytest                                              # tests
 ```
 The AQ6317B manual is not stored in git: download it into `reference/AQ6317B_manual.pdf`
