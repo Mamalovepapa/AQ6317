@@ -43,6 +43,7 @@ class InstrumentWorker(QThread):
         self._sweeping: str | None = None
         self._last_refresh = 0.0
         self._timeouts = 0
+        self._shown: dict[str, bool] = {}        # traces to read after a sweep
 
     # ------------------------------------------------- called from the UI thread
     def connect_instrument(self, transport: Transport, address: int, timeout_ms: int) -> None:
@@ -130,6 +131,7 @@ class InstrumentWorker(QThread):
 
     def _disconnect(self) -> None:
         driver, self._driver, self._sweeping = self._driver, None, None
+        self._shown = {}
         if driver is not None:
             try:
                 driver.disconnect()
@@ -175,21 +177,23 @@ class InstrumentWorker(QThread):
         if self._sweeping == "SINGLE":
             if driver.sweep_finished():
                 self._sweeping = None
-                self._refresh()
+                self._refresh(quick=True)
             return
         done = driver.poll() & STB_DT_RDY
         if done or self._clock() - self._last_refresh >= LIVE_REFRESH_SECONDS:
-            if self._refresh()["sweep_state"] == "STOP":
+            if self._refresh(quick=True)["sweep_state"] == "STOP":
                 self._sweeping = None
             self._last_refresh = self._clock()
 
-    def _refresh(self, traces: bool = True) -> dict[str, Any]:
-        """Read the settings and the traces that are displayed."""
+    def _refresh(self, traces: bool = True, quick: bool = False) -> dict[str, Any]:
+        """Read the settings (quick: only what a sweep can change) and the displayed traces."""
         driver = self._require()
-        state = driver.read_state()
+        state = driver.read_state(quick=quick)
+        if "trace_shown" in state:
+            self._shown = state["trace_shown"]
         self.state_changed.emit(state)
         if traces:
-            for name, shown in state["trace_shown"].items():
+            for name, shown in self._shown.items():
                 if shown:
                     t = driver.read_trace(name)
                     self.trace_ready.emit(t.name, t.wavelength, t.level)

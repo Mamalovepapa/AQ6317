@@ -131,14 +131,15 @@ def test_trace_status_shows_a_b_c_only(window):
         "A:WRITE /DSP", "B:FIX /BLK", "C:FIX /BLK"]
 
 
-def test_graph_is_10_by_8_with_ref_at_the_top(window):
+def test_graph_is_10_by_8_with_ref_two_divisions_down(window):
     (x0, x1), (y0, y1) = window.display.plot.getPlotItem().vb.viewRange()
     s = window.state
     assert (x0, x1) == pytest.approx((s.start_nm, s.stop_nm))
-    assert y1 == pytest.approx(s.ref_level_dbm)
-    assert y0 == pytest.approx(s.ref_level_dbm - 8 * s.scale_db_div)
+    assert y1 == pytest.approx(s.ref_level_dbm + 2 * s.scale_db_div)       # manual p. 5-21
+    assert y0 == pytest.approx(s.ref_level_dbm - 6 * s.scale_db_div)
+    assert window.display.ref_tag.pos().y() == pytest.approx(s.ref_level_dbm)
     assert len(window.display.grid_x) == 10 - 1
-    assert len(window.display.grid_y) == 8 - 1
+    assert sum(line.isVisible() for line in window.display.grid_y) == 8 - 1
 
 
 def test_screen_text_follows_the_state(window):
@@ -240,9 +241,9 @@ def test_long_message_does_not_widen_the_window(window, qapp):
 
 
 def test_softkey_press_is_logged(window):
-    window.open_menu("CENTER")
+    window.open_menu("MARKER")                  # not wired before step 5
     window.softkeys.buttons[0].click()
-    assert "[CENTER] <CENTER>" in window.log_view.toPlainText()
+    assert "[MARKER] <MARKER> — not wired yet" in window.log_view.toPlainText()
 
 
 # --------------------------------------------------------------------- general
@@ -272,3 +273,27 @@ def test_every_panel_uses_the_same_title_style(window):
     cards = window.findChildren(Card)
     assert {"FUNCTION", "DATA ENTRY", "SYSTEM", "SWEEP"} <= {c.title_label.text() for c in cards}
     assert all(c.title_label.objectName() == "cardTitle" for c in cards)
+
+
+def test_linear_axis_has_ten_divisions_and_a_unit(window):
+    s = window.state
+    s.update({"options": {"level_scale": "LIN"}, "ref_level_w": 5e-6})
+    window.display.apply_state(s)
+    d = window.display
+    assert d.lbl_ref.text() == "5.00" and d.lbl_unit.text() == "µW"
+    assert [lbl.text() for lbl in d.level_labels[1:]] == ["4.00", "3.00", "2.00", "1.00", "0.00"]
+    assert sum(line.isVisible() for line in d.grid_y) == 10 - 1
+    (y0, y1) = d.plot.getPlotItem().vb.viewRange()[1]
+    assert (y0, y1) == pytest.approx((0.0, 5.0))
+    assert d.setting_labels["dB/D"].text() == "LIN"
+    s.update({"options": {"level_scale": "LOG"}})
+    d.apply_state(s)
+    assert sum(line.isVisible() for line in d.grid_y) == 8 - 1 and d.lbl_unit.text() == "dBm"
+
+
+def test_trace_is_drawn_in_linear_units(window):
+    s = window.state
+    s.update({"options": {"level_scale": "LIN"}, "ref_level_w": 1e-5})
+    window.display.set_trace("A", [1.0, 2.0], [-20.0, -30.0])
+    window.display.apply_state(s)
+    assert window.display.curves["A"].getData()[1].tolist() == pytest.approx([10.0, 1.0])   # the axis unit is µW

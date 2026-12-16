@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
 )
 
 from aq6317.model.state import (
-    HORIZONTAL_DIVISIONS, LOG_DIVISIONS, REF_DIVISIONS_FROM_TOP, TRACES, InstrumentState,
+    HORIZONTAL_DIVISIONS, LIN_DIVISIONS, LOG_DIVISIONS, TRACES, InstrumentState,
 )
 
 FRAME_BG = "#33386B"          # blue frame around the black areas
@@ -61,6 +61,8 @@ class SpectrumDisplay(QFrame):
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self._state = state
         self._font_px = 0
+        self._axis = state.level_axis()
+        self._raw: dict[str, tuple[np.ndarray, np.ndarray]] = {}    # levels as the analyzer sent them
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(6, 4, 6, 4)
@@ -159,6 +161,7 @@ class SpectrumDisplay(QFrame):
             lbl = _label(unit)
             lbl.setMinimumWidth(0)
             row.addWidget(lbl)
+            self.setting_units[name] = lbl
         self.setting_labels[name] = value
 
     def _build_graph(self) -> QGridLayout:
@@ -168,6 +171,7 @@ class SpectrumDisplay(QFrame):
         g.setVerticalSpacing(3)
 
         self.setting_labels: dict[str, QLabel] = {}
+        self.setting_units: dict[str, QLabel] = {}
         bar = QHBoxLayout()
         bar.setSpacing(4)
         self._setting(bar, "dB/D", "", "dB/D", 3)
@@ -199,7 +203,7 @@ class SpectrumDisplay(QFrame):
 
         self.level_axis = QWidget()
         self.level_axis.setObjectName("levelAxis")
-        self.level_labels = [_label("", "", _RIGHT) for _ in range(LOG_DIVISIONS // 2 + 1)]
+        self.level_labels = [_label("", "", _RIGHT) for _ in range(LIN_DIVISIONS // 2 + 1)]
         for lbl in self.level_labels:
             lbl.setParent(self.level_axis)
         self.lbl_ref = _label("", "valueBox", _CENTER)
@@ -211,7 +215,7 @@ class SpectrumDisplay(QFrame):
 
         grid_pen = pg.mkPen(GRID, style=Qt.PenStyle.DashLine)
         self.grid_x = [pg.InfiniteLine(angle=90, pen=grid_pen) for _ in range(HORIZONTAL_DIVISIONS - 1)]
-        self.grid_y = [pg.InfiniteLine(angle=0, pen=grid_pen) for _ in range(LOG_DIVISIONS - 1)]
+        self.grid_y = [pg.InfiniteLine(angle=0, pen=grid_pen) for _ in range(LIN_DIVISIONS - 1)]
         for line in (*self.grid_x, *self.grid_y):
             item.addItem(line, ignoreBounds=True)
         self.ref_tag = pg.TextItem("REF", color=SCREEN_TEXT, anchor=(0, 0))
@@ -273,24 +277,31 @@ class SpectrumDisplay(QFrame):
         x0, x1 = state.start_nm, state.stop_nm
         if x1 <= x0:                         # 0 nm span: the axis still needs a width to draw
             x0, x1 = x0 - 0.05, x0 + 0.05
-        y0, y1 = state.bottom_dbm, state.top_dbm
+        axis = self._axis = state.level_axis()
+        y0, y1 = axis.bottom, axis.top
         item.setXRange(x0, x1, padding=0)
         item.setYRange(y0, y1, padding=0)
         for line, x in zip(self.grid_x, np.linspace(x0, x1, HORIZONTAL_DIVISIONS + 1)[1:-1]):
             line.setValue(x)
-        for line, y in zip(self.grid_y, np.linspace(y1, y0, LOG_DIVISIONS + 1)[1:-1]):
-            line.setValue(y)
-        self.ref_tag.setPos(x0, state.ref_level_dbm)
+        inner = np.linspace(y1, y0, axis.divisions + 1)[1:-1]
+        for i, line in enumerate(self.grid_y):
+            line.setVisible(i < len(inner))                      # 7 lines in LOG, 9 in linear
+            if i < len(inner):
+                line.setValue(inner[i])
+        self.ref_tag.setPos(x0, y1 - axis.ref_division * (y1 - y0) / axis.divisions)
 
         for i, lbl in enumerate(self.level_labels):
-            lbl.setText(f"{y1 - 2 * i * state.scale_db_div:.1f}")
-            lbl.setVisible(2 * i != REF_DIVISIONS_FROM_TOP)       # the REF box is drawn there
-        self.lbl_ref.setText(f"{state.ref_level_dbm:.1f}")
+            lbl.setVisible(i < len(axis.labels) and 2 * i != axis.ref_division)   # the REF box is there
+            if i < len(axis.labels):
+                lbl.setText(axis.labels[i])
+        self.lbl_ref.setText(axis.ref_text)
+        self.lbl_unit.setText(axis.unit)
 
         for name, value in (("START", x0), ("STOP", x1), ("CENTER", state.center_nm)):
             self.condition_labels[name].setText(f"{value:.2f}nm")
         self.condition_labels["SPAN"].setText(f"{state.span_nm:.1f}nm")
-        self.setting_labels["dB/D"].setText(f"{state.scale_db_div:.1f}")
+        self.setting_labels["dB/D"].setText("LIN" if state.is_linear else f"{state.scale_db_div:.1f}")
+        self.setting_units["dB/D"].setText("" if state.is_linear else "dB/D")
         self.setting_labels["RES"].setText(f"{state.resolution_nm:.2f}")
         self.setting_labels["SENS"].setText(state.sensitivity)
         self.setting_labels["AVG"].setText(str(state.average))
@@ -316,12 +327,26 @@ class SpectrumDisplay(QFrame):
 
         for short, name, _tip in SWEEP_BUTTONS:
             self.sweep_buttons[short].setChecked(state.sweep_state == name)
+        for name in self._raw:
+            self._draw(name)
         self._place_level_labels()
 
     def set_trace(self, trace: str, wl: np.ndarray, lvl: np.ndarray) -> None:
-        self.curves[trace].setData(wl, lvl)
+        """`lvl` is in dBm, as read from the analyzer (the driver converts linear data)."""
+        self._raw[trace] = (wl, lvl)
+        self._draw(trace)
+
+    def _draw(self, trace: str) -> None:
+        wl, lvl = self._raw[trace]
+        self.curves[trace].setData(wl, self._y(lvl))
+
+    def _y(self, dbm):
+        """dBm to the unit of the vertical axis (unchanged in LOG scale)."""
+        unit_w = self._axis.unit_w
+        return dbm if unit_w is None else 10 ** (np.asarray(dbm, dtype=float) / 10) / 1e3 / unit_w
 
     def clear_traces(self) -> None:
+        self._raw.clear()
         for curve in self.curves.values():
             curve.setData([], [])
 
@@ -329,7 +354,7 @@ class SpectrumDisplay(QFrame):
         if wl is None or lvl is None:
             self.moving_marker.setData([], [])
         else:
-            self.moving_marker.setData([wl], [lvl])
+            self.moving_marker.setData([wl], [float(self._y(lvl))])
 
     # ------------------------------------------------------------------ events
     def resizeEvent(self, event) -> None:
@@ -383,12 +408,12 @@ class SpectrumDisplay(QFrame):
         h = self._font_px + 5
 
         def y_of(division: float) -> int:
-            y = top + division * height / LOG_DIVISIONS - h / 2
+            y = top + division * height / self._axis.divisions - h / 2
             return int(max(0, min(self.level_axis.height() - h, y)))
 
         for i, lbl in enumerate(self.level_labels):
             lbl.setGeometry(0, y_of(2 * i), width, h)
-        ref_y = y_of(REF_DIVISIONS_FROM_TOP)
+        ref_y = y_of(self._axis.ref_division)
         self.lbl_ref.setGeometry(0, ref_y, width, h)
         self.lbl_unit.setGeometry(0, ref_y + h, width, h)
 
@@ -409,4 +434,5 @@ class SpectrumDisplay(QFrame):
             self.lbl_hover.setText("")
             return
         p = self.plot.getPlotItem().vb.mapSceneToView(pos)
-        self.lbl_hover.setText(f"Pointer: {p.x():.3f}nm  {p.y():.2f}dBm")
+        level = f"{p.y():.2f}" if self._axis.unit_w is None else f"{p.y():.3g}"
+        self.lbl_hover.setText(f"Pointer: {p.x():.3f}nm  {level}{self._axis.unit}")

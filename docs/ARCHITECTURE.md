@@ -21,6 +21,16 @@ Signals back to UI: connected(model), disconnected(), state_changed(dict),
 ```
 Connect worker signals to QObject methods, not lambdas, so Qt delivers them in the UI thread.
 
+## Soft keys
+1. `ui/menus.py`: labels only. `ui/key_actions.py`: what each key does. A key missing from that
+   table logs "not wired yet".
+2. Keys with a value open a pop-up (`ui/value_entry.py`). It uses the same range checks as the
+   driver (`commands.py`); OK stays disabled for a wrong value. START / STOP must also fit each other.
+3. The worker runs the command, then reads the settings back. The screen and the keys show the
+   read-back, never the typed value. During REPEAT only center, span and level are refreshed.
+
+Linear scale: 10 divisions, REF level on top, zero at the bottom (`level_axis()` in `model/state.py`).
+
 ## Sweeps
 - SINGLE: poll the status byte every 0.2 s until DT RDY, then read the traces. Every 2 s
   `SWEEP?` is asked as a backup. There is no time limit: many averages can take long.

@@ -50,9 +50,9 @@ Segoe UI 10 pt for UI, 9 pt for labels; Consolas for the screen, keys and log.
   `<MEAS CONDITION>` START STOP CENTER SPAN; settings bar dB/D RES SENS AVG SMPL;
   graph 10 x 8 with level labels on the left; start / center / nm/D / stop;
   pointer readout (left) and RPT SGL STP (right).
-- REF level = top line of the graph. One constant sets this: `REF_DIVISIONS_FROM_TOP` in
-  `aq6317/model/state.py`. Note: the real AQ6317B draws REF 2 divisions below the top in LOG
-  scale (manual p. 5-21); set the constant to 2 to match it.
+- REF level, like the analyzer (manual p. 5-21; client decision 2026-12-16): 2 divisions below
+  the top line in LOG scale, on the top line in linear scale. One constant sets the LOG position:
+  `REF_DIVISIONS_FROM_TOP` in `aq6317/model/state.py`.
 - Right of the screen, fixed width: 8 soft keys, menu name, MORE x/y.
   Key shapes: pointed left edge = takes a value; corner mark = opens a sub-level.
 - Under the screen: compact function-key row (reflows when narrow). The same keys open with a

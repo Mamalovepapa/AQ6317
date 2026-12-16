@@ -339,3 +339,113 @@ def test_state_fits_the_screen_model(rig):
     assert state.trace_shown == {"A": True, "B": False, "C": True}
     assert state.value_text("active_trace") == "B"
     assert state.value_text("sampling") == "AUTO" and state.value_text("sampling_mode") == "AUTO"
+
+
+# ------------------------------------------------------------ step 4 additions
+def test_linear_scale_round_trip(rig):
+    rig.osa.execute(c.LINEAR_SCALE)
+    assert rig.osa.set_linear_ref(5e-6) == pytest.approx(5e-6)
+    assert rig.transport.query("REFL?") == "UW5.00"
+    assert rig.transport.query("LSCL?") == "0"
+    state = rig.osa.read_state()
+    assert state["options"]["level_scale"] == "LIN"
+    assert state["ref_level_w"] == pytest.approx(5e-6)
+    assert state["ref_level_dbm"] == pytest.approx(-23.0)
+    rig.osa.single_sweep()
+    t = rig.osa.read_trace("A")                                # W in the reply, dBm out
+    assert t.level.max() == pytest.approx(-20, abs=0.1)
+    assert "E-" in rig.sim._level_data("A") and rig.sim._level_data("A").startswith(" 1001,")
+
+
+def test_log_scale_number_leaves_linear_scale(rig):
+    rig.osa.execute(c.LINEAR_SCALE)
+    rig.osa.set_log_scale(5)
+    assert rig.osa.read_state()["options"]["level_scale"] == "LOG"
+
+
+def test_level_codes_of_the_other_scale_are_ignored_with_warning(rig):
+    rig.transport.write("LSCLLIN")
+    rig.osa.poll()
+    rig.transport.write("REFL-30.0")
+    assert rig.osa.poll() & c.STB_WARN
+    assert rig.osa.read_state()["ref_level_dbm"] == pytest.approx(-10.0)
+    rig.transport.write("LSCL5.0")
+    rig.transport.write("REFLM1.00")
+    assert rig.osa.poll() & c.STB_WARN
+
+
+@pytest.mark.parametrize("code", ["REFLM0.50", "REFLM101", "REFLP1000", "REFLU0.99"])
+def test_bad_linear_ref_is_cmderr(rig, code):
+    rig.transport.write("LSCLLIN")
+    rig.osa.poll()
+    rig.transport.write(code)
+    assert rig.osa.poll() & c.STB_CMDERR
+
+
+def test_dbm_per_nm_changes_the_data(rig):
+    rig.osa.single_sweep()
+    before = rig.osa.read_trace("A").level.max()
+    rig.osa.set_toggle(c.LEVEL_UNIT, "dBm/nm")
+    after = rig.osa.read_trace("A").level.max()
+    assert after - before == pytest.approx(-10 * np.log10(0.05), abs=0.02)
+
+
+def test_execute_only_takes_action_codes(rig):
+    rig.io.clear()
+    with pytest.raises(ValueError):
+        rig.osa.execute("CTRWL1550.00")
+    assert rig.io == []
+
+
+def test_peak_to_center_and_ref(rig):
+    rig.osa.set_center(1549)
+    rig.osa.single_sweep()
+    assert rig.osa.read_state()["center_nm"] == 1549.0
+    rig.osa.execute(c.PEAK_TO_CENTER)
+    rig.osa.execute(c.PEAK_TO_REF)
+    state = rig.osa.read_state()
+    assert state["center_nm"] == pytest.approx(1550.0, abs=0.02)
+    assert state["ref_level_dbm"] == pytest.approx(-20.0, abs=0.2)
+
+
+def test_width_to_span(rig):
+    rig.osa.set_span(5)
+    rig.osa.single_sweep()
+    rig.osa.execute(c.WIDTH_TO_SPAN)
+    state = rig.osa.read_state()
+    assert state["center_nm"] == pytest.approx(1550.0, abs=0.02) and 0.5 <= state["span_nm"] < 3
+
+
+def test_pulse_mode(rig):
+    rig.osa.set_choice(c.LIGHT_MODE, "PLS")
+    rig.osa.set_pulse_mode("EXT TRG")
+    assert rig.osa.read_state()["options"]["pulse_mode"] == "EXT TRG"
+    rig.osa.set_choice(c.LIGHT_MODE, "CW")
+    rig.osa.set_pulse_mode("LPF")                              # ignored in CW light: WARN
+    assert rig.osa.read_state()["options"]["light_mode"] == "CW"
+    with pytest.raises(c.RangeError):
+        rig.osa.set_pulse_mode("PEAK HOLD")
+
+
+def test_quick_state_is_short_and_full_state_is_complete(rig):
+    rig.io.clear()
+    quick = rig.osa.read_state(quick=True)
+    assert len([t for t in rig.io if "->" in t]) <= 6
+    assert {"center_nm", "span_nm", "ref_level_w", "sweep_state"} <= set(quick)
+    full = rig.osa.read_state()
+    assert {"resolution_nm", "average", "trace_mode", "key_values"} <= set(full)
+    assert full["key_values"] == {"sweep_interval": "MINIMUM", "zero_span_time": "MINIMUM"}
+    state = InstrumentState()
+    state.update(full)
+    assert state.value_text("sweep_interval") == "MINIMUM"
+
+
+def test_auto_center_and_auto_ref_follow_the_signal(rig):
+    rig.osa.set_center(1549)
+    rig.osa.set_toggle(c.AUTO_CENTER, "ON")
+    rig.osa.set_toggle(c.AUTO_REF, "ON")
+    rig.osa.single_sweep()
+    rig.osa.single_sweep()
+    state = rig.osa.read_state(quick=True)
+    assert state["center_nm"] == pytest.approx(1550.0, abs=0.02)
+    assert state["ref_level_dbm"] == pytest.approx(-20.0, abs=0.2)

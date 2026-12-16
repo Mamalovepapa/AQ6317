@@ -31,18 +31,27 @@ def codes_of(d) -> list[str]:
         return [d]
     if isinstance(d, c.Choice):
         return [d.query, *d.codes.values()]
+    if isinstance(d, (c.Number, c.Toggle)) and getattr(d, "has_query", True):
+        return [d.code, d.query]          # the query form must be in the document too
     return [d.code]
 
 
 def test_every_code_is_in_the_document_and_not_verify():
     codes = [code for d in c.definitions() for code in codes_of(d)]
     assert len(codes) > 100
+    missing: list[str] = []
     for code in codes:
+        if code not in ROWS and re.sub(r"\?$", "", code) in ROWS and code.endswith("?"):
+            base = ROWS[re.sub(r"\?$", "", code)]
+            if "?" not in base and "query" not in base.lower():
+                missing.append(code)
+            continue
         if code not in ROWS and code in ("DSPB?", "DSPC?"):
             assert "`DSPA?` etc." in ROWS["DSPA"]         # the document writes "DSPA? etc."
             continue
         assert code in ROWS, f"{code} is not in GPIB_COMMANDS.md"
         assert "VERIFY" not in ROWS[code].split("|")[-2], code
+    assert not missing, f"queries the document does not show: {missing}"
 
 
 def test_ranges_match_the_document():
@@ -90,3 +99,36 @@ def test_batches_stay_under_the_limit():
     out = c.batches(codes)
     assert len(out) > 1 and all(len(b) <= c.MAX_WRITE for b in out)
     assert ",".join(out).split(",") == codes
+
+
+@pytest.mark.parametrize("watts,text", [
+    (5e-6, "REFLU5.00"), (1e-3, "REFLM1.00"), (0.1, "REFLM100.0"), (2.5e-9, "REFLN2.50"),
+    (1e-12, "REFLP1.00"), (12.34e-6, "REFLU12.3"), (456.7e-6, "REFLU457"), (0.0999e-3, "REFLU99.9"),
+    (99.97e-6, "REFLM0.10"[:0] + "REFLU100"),
+])
+def test_linear_reference_level_code(watts, text):
+    assert c.linear_level(watts).code == text
+
+
+def test_linear_level_rounds_to_the_next_unit():
+    level = c.linear_level(999.7e-6)          # rounds to 1000 uW = 1.00 mW
+    assert (level.code, level.unit) == ("REFLM1.00", "mW")
+    assert level.watts == pytest.approx(1e-3)
+
+
+@pytest.mark.parametrize("watts", [0, -1e-6, 5e-13, 0.11, float("nan"), float("inf"), "x", None])
+def test_linear_level_out_of_range(watts):
+    with pytest.raises(c.RangeError):
+        c.linear_level(watts)
+
+
+def test_parse_linear_level():
+    assert c.parse_linear_level("UW5.00") == pytest.approx(5e-6)
+    assert c.parse_linear_level(" MW100\r\n") == pytest.approx(0.1)
+    with pytest.raises(ValueError):
+        c.parse_linear_level("-20.0")
+
+
+def test_a_query_is_refused_where_the_manual_has_none():
+    with pytest.raises(ValueError):
+        c.MARKER.query

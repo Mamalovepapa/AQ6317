@@ -1,0 +1,115 @@
+"""What each soft key does. The labels live in menus.py, the command strings in commands.py;
+this table only joins them (CLAUDE.md rule 1: no command string is typed here).
+
+Key = (menu name, soft-key label as written in menus.py). Keys that are not in the table are
+not wired yet: the window logs "not wired yet".
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from aq6317.instrument import commands as c
+
+
+@dataclass(frozen=True)
+class Entry:
+    """Ask for a number, then set it. Numbers with `steps` (resolution) are chosen from a list."""
+    command: c.Number
+    title: str
+    value_id: str | None = None          # state id of the current value, for the dialog
+    linear_when_lin: bool = False        # REF LEVEL: unit pop-up in linear scale
+
+
+@dataclass(frozen=True)
+class Pick:
+    """Choose one of several states (sensitivity)."""
+    command: c.Choice
+    title: str
+    value_id: str
+
+
+@dataclass(frozen=True)
+class Flip:
+    """Switch a toggle to its other state. The key follows what the analyzer reports."""
+    command: c.Toggle
+    option: str
+
+
+@dataclass(frozen=True)
+class Run:
+    """Send a code that has no value (PEAK to CENTER)."""
+    code: str
+
+
+@dataclass(frozen=True)
+class Set:
+    """Send a fixed value (CENTER 1 preset, SAMPLING AUTO)."""
+    command: c.Number
+    value: float
+
+
+@dataclass(frozen=True)
+class Select:
+    """Choose a fixed state of a choice (CW / PLS)."""
+    command: c.Choice
+    name: str
+
+
+@dataclass(frozen=True)
+class Pulse:
+    """LPF / EXT TRG inside pulse light measurement."""
+    name: str
+
+
+Action = Entry | Pick | Flip | Run | Set | Select | Pulse
+
+# CENTER 1-6 presets: the values shown on the keys in menus.py
+CENTER_PRESETS = {"CENTER 1\n1310.00nm": 1310.00, "CENTER 2\n1550.00nm": 1550.00,
+                  "CENTER 3\n850.00nm": 850.00, "CENTER 4\n980.00nm": 980.00,
+                  "CENTER 5\n1152.27nm": 1152.27, "CENTER 6\n1523.07nm": 1523.07}
+
+ACTIONS: dict[tuple[str, str], Action] = {
+    # [CENTER]
+    ("CENTER", "CENTER"): Entry(c.CENTER, "Center wavelength", "center"),
+    ("CENTER", "START WL"): Entry(c.START, "Start wavelength", "start"),
+    ("CENTER", "STOP WL"): Entry(c.STOP, "Stop wavelength", "stop"),
+    ("CENTER", "PEAK\n→CENTER"): Run(c.PEAK_TO_CENTER),
+    ("CENTER", "AUTO\nCENTER"): Flip(c.AUTO_CENTER, "auto_center"),
+    **{("CENTER", label): Set(c.CENTER, nm) for label, nm in CENTER_PRESETS.items()},
+    # [SPAN]
+    ("SPAN", "SPAN"): Entry(c.SPAN, "Span", "span"),
+    ("SPAN", "START WL"): Entry(c.START, "Start wavelength", "start"),
+    ("SPAN", "STOP WL"): Entry(c.STOP, "Stop wavelength", "stop"),
+    ("SPAN", "Δλ→SPAN"): Run(c.WIDTH_TO_SPAN),
+    ("SPAN", "0nm SWEEP\nTIME"): Entry(c.ZERO_SPAN_TIME, "Sweep time at 0 nm span"),
+    # [LEVEL]
+    ("LEVEL", "REF LEVEL"): Entry(c.REF_LEVEL, "Reference level", "ref_level", linear_when_lin=True),
+    ("LEVEL", "LOG SCALE"): Entry(c.LOG_SCALE, "Log scale", "log_scale"),
+    ("LEVEL", "LIN SCALE"): Run(c.LINEAR_SCALE),
+    ("LEVEL", "PEAK\n→REF LEVEL"): Run(c.PEAK_TO_REF),
+    ("LEVEL", "AUTO\nREF LEVEL"): Flip(c.AUTO_REF, "auto_ref"),
+    ("LEVEL", "dBm\ndBm/nm"): Flip(c.LEVEL_UNIT, "level_unit"),
+    # [SETUP]
+    ("SETUP", "RESOLN"): Entry(c.RESOLUTION, "Resolution", "resolution"),
+    ("SETUP", "SENS"): Pick(c.SENSITIVITY, "Sensitivity", "sensitivity"),
+    ("SETUP", "AVERAGE\nTIMES"): Entry(c.AVERAGE, "Average times", "average"),
+    ("SETUP", "SAMPLING\nAUTO"): Set(c.SAMPLING, 0),
+    ("SETUP", "SAMPLING\nPT"): Entry(c.SAMPLING, "Sampling points", "sampling"),
+    ("SETUP", "CW LIGHT\nMEASURE"): Select(c.LIGHT_MODE, "CW"),
+    ("SETUP", "PLS LIGHT\nMEASURE"): Select(c.LIGHT_MODE, "PLS"),
+    ("SETUP", "RESOLN\nCORRECT"): Flip(c.RESOLUTION_CORRECTION, "resolution_correct"),
+    ("SETUP", "MEAS WL"): Flip(c.WAVELENGTH_BASIS, "meas_wl"),
+    ("PLS LIGHT", "LPF MODE"): Pulse("LPF"),
+    ("PLS LIGHT", "EXT TRG\nMODE"): Pulse("EXT TRG"),
+    # [SWEEP]
+    ("SWEEP", "SWP INTVL"): Entry(c.SWEEP_INTERVAL, "Repeat sweep interval"),
+}
+
+
+def action_for(menu: str, label: str) -> Action | None:
+    return ACTIONS.get((menu, label))
+
+
+# The same keys with the line break written as a space (the text of soft_key_pressed).
+WIRED = {(menu, label.replace("\n", " ")) for menu, label in ACTIONS}

@@ -116,7 +116,7 @@ If the mask includes bit 6, RQS is never set.
 | `REFL?` (linear) | – | in linear scale the reply carries the unit: `PW`/`NW`/`UW`/`MW` + 1.00–999 | 9-7 | MANUAL |
 | `LSCL**.*` | 0.1–10.0 dB/div (0.1) | LOG scale | 9-7 | USED (query `LSCL?`) |
 | `LSCLLIN` | – | linear scale (parameter "LIN" as printed). `LSCL?` returns `0` in linear | 9-7 | MANUAL |
-| `BASL***.*` | 0 to REF LEVEL × 0.9 | base level in linear scale. Query `BASL?` | 9-7 | MANUAL |
+| `BASL***.*` | 0 to REF LEVEL × 0.9 | base level in linear scale. Query `BASL?`. **Unit not clear** — see VERIFY below | 9-7 | VERIFY |
 | `REF=P` | – | peak → reference | 9-7 | MANUAL |
 | `ATREF*` | 1 / 0 | auto reference. Query `ATREF?` | 9-7 | MANUAL |
 | `LSUNT*` | 0 dBm (W), 1 dBm/nm (W/nm) | level unit. Query `LSUNT?` | 9-8 | MANUAL |
@@ -134,7 +134,8 @@ Sub-scale codes on LEVEL page 2/2 (`SLOG`, `SLIN`, `SKM`, `SPS`, `LOFST`, `LOFSK
 | `AVG****` | 1–1000 | averaging. Query `AVG?` | 9-9 | MANUAL |
 | `SMPL****` | 11–20001, 0 = auto | sampling points. Query `SMPL?` | 9-9 | MANUAL |
 | `CLMES` / `PLMES` | – | CW / pulse light measurement. Query `CWPLS?` → 1 CW, 0 pulse | 9-10 | MANUAL |
-| `LPF` / `PKHLD****` / `EXTRG` | PKHLD: 1–9999 ms | pulse mode: low-pass filter / peak hold (hold time) / external trigger. Query `PLMOD?` → 0 LPF, 1 EXT TRG, 2+hold time PEAK HOLD | 9-10 | MANUAL |
+| `LPF` / `EXTRG` | — | pulse mode: low-pass filter / external trigger. Query `PLMOD?` → 0 LPF, 1 EXT TRG | 9-10 | MANUAL |
+| `PKHLD****` | 1–9999 ms | pulse mode: peak hold (hold time). `PLMOD?` → "2+hold time", **not clear** — see VERIFY below | 9-10 | VERIFY |
 | `RESCOR*` | 1 / 0 | resolution correction. Query `RESCOR?` | 9-10 | MANUAL |
 | `MESWL*` | 0 air, 1 vacuum | wavelength basis. Query `MESWL?` | 9-10 | MANUAL |
 | `TLSSYNC*` | 1 / 0 | tunable-laser synchronous sweep — **not used** (no tunable laser link, SPEC 1) | 9-10 | MANUAL |
@@ -200,6 +201,13 @@ Sub-scale codes on LEVEL page 2/2 (`SLOG`, `SLIN`, `SKM`, `SPS`, `LOFST`, `LOFSK
 
 `FPLD`, `DFBLD`, `LED` parameter-window codes (p. 9-22), `PMD`, `EDNF`, `WDMAN`, `WNFAN`,
 `FILPKAN`, `FILBTMAN` and their parameters are not in Phase 1.
+
+**VERIFY — BASL unit:** the code has no unit, and the manual says only the unit of the REF
+level is valid. It does not say whether the number is in that unit (BASL5.0 = 5 µW when REF is
+in µW). The BASE LVL key is greyed until this is tested: set REF to 10 µW, send `BASL5.0`, read the screen.
+
+**VERIFY — PKHLD reply:** `PLMOD?` is printed as "2+hold time". Not clear if 100 ms gives `102`
+or `2100`. The PEAK HOLD MODE key is greyed until tested: send `PLS`, `PKHLD100`, `PLMOD?`.
 
 **VERIFY — SMSR execution:** Table 9-2 (9-16) gives no execute code on the "(SMSR)" row
 (only the talker column says "None"), and `SMSR*` is described as "sets the reference".

@@ -1,13 +1,15 @@
 """Main window: menu bar, screen + soft keys, function-key row, docks, status bar.
 
 Layout: docs/UI_STYLE.md "Layout" (PLAN step 2b). Function keys open their soft-key
-menus. Connect / Disconnect, the sweep keys and LOCAL work; the other soft keys only log what
-was pressed (PLAN steps 4-5). All instrument I/O goes through InstrumentWorker.
+menus. Connect / Disconnect, the sweep keys, LOCAL and the soft keys listed in key_actions.py
+work; the others only log what was pressed (PLAN step 5). All instrument I/O goes through
+InstrumentWorker.
 """
 
 from __future__ import annotations
 
 import html
+import re
 from datetime import datetime
 
 from PySide6.QtCore import QPoint, QRect, QSettings, QSize, Qt, Slot
@@ -18,6 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from aq6317 import __version__
+from aq6317.instrument import commands as c
 from aq6317.instrument.commands import SWEEP_CODES
 from aq6317.instrument.simulator import SPECTRA
 from aq6317.instrument.transport import create_transport
@@ -27,14 +30,16 @@ from aq6317.ui.connection_dialog import ConnectionDialog, ConnectionSettings
 from aq6317.ui.display import SpectrumDisplay
 from aq6317.ui.front_panel import FrontPanel
 from aq6317.ui.function_keys import FunctionKeyBar, build_key_menu
-from aq6317.ui.menus import MENU_KEYS
+from aq6317.ui import key_actions as ka
+from aq6317.ui import value_entry
+from aq6317.ui.menus import MENU_KEYS, SoftKey
 from aq6317.ui.report_tab import ReportTab
 from aq6317.ui.softkeys import SoftKeyColumn
 
 ERROR_COLOUR = "#D23A3A"
 OK_COLOUR = "#1E9E5A"
 IDLE_COLOUR = "#8A94A0"
-NOT_WIRED = "not wired yet (PLAN steps 4-5)"
+NOT_WIRED = "not wired yet (PLAN step 5)"
 LATER = "Available in a later step"
 
 MIN_SIZE = QSize(640, 520)
@@ -195,6 +200,7 @@ class MainWindow(QMainWindow):
             source.connect(self._on_sweep_key)
         self.display.menu_requested.connect(self._show_key_menu)
         self.softkeys.soft_key_pressed.connect(self._on_soft_key)
+        self.softkeys.intercept = self._run_soft_key
         self.softkeys.option_changed.connect(lambda *_: self.display.apply_state(self.state))
         self.panel_dock.toggleViewAction().toggled.connect(self._make_room_for_panel)
 
@@ -280,8 +286,70 @@ class MainWindow(QMainWindow):
     def _on_soft_key(self, menu: str, label: str) -> None:
         if menu == "SWEEP" and label in SWEEP_CODES:
             self._on_sweep_key(label)
-        else:
+        elif (menu, label) not in ka.WIRED:
             self.log(f"[{menu}] <{label}> — {NOT_WIRED}")
+
+    def _run_soft_key(self, menu: str, key: SoftKey) -> bool:
+        """Do what the key is wired to. True = the column must not flip the toggle itself."""
+        action = ka.action_for(menu, key.label)
+        if action is None:
+            return False
+        if self._check_connected():
+            self._send(action)
+        return bool(key.states)          # a wired toggle shows what the analyzer reports
+
+    def _send(self, action: ka.Action) -> None:
+        call, s = self.worker.call, self.state
+        match action:
+            case ka.Entry(command=cmd, title=title, value_id=value_id, linear_when_lin=lin):
+                if lin and s.is_linear:
+                    watts = value_entry.ask_linear_level(self, title, s.ref_level_w)
+                    if watts is not None:
+                        call("set_linear_ref", watts)
+                elif cmd.steps:
+                    names = [f"{v:g}" for v in cmd.steps]
+                    current = self._number_in(value_id)
+                    name = value_entry.ask_choice(self, title, f"{title} ({cmd.unit})", names,
+                                                  f"{float(current):g}" if current else "")
+                    if name is not None:
+                        call("set_number", cmd, float(name))
+                else:
+                    value = value_entry.ask_number(self, title, cmd, self._number_in(value_id),
+                                                   self._edge_check(cmd))
+                    if value is not None:
+                        call("set_number", cmd, value)
+            case ka.Pick(command=cmd, title=title, value_id=value_id):
+                name = value_entry.ask_choice(self, title, title, list(cmd.codes), s.value_text(value_id))
+                if name is not None:
+                    call("set_choice", cmd, name)
+            case ka.Flip(command=cmd, option=option):
+                names = cmd.names
+                call("set_toggle", cmd, names[1 - names.index(s.value_text(option))])
+            case ka.Run(code=code):
+                call("execute", code)
+            case ka.Set(command=cmd, value=value):
+                call("set_number", cmd, value)
+            case ka.Select(command=cmd, name=name):
+                call("set_choice", cmd, name)
+            case ka.Pulse(name=name):
+                call("set_pulse_mode", name)
+
+    def _edge_check(self, command: c.Number):
+        """START and STOP must fit each other; the analyzer keeps the one that is not changed."""
+        if command is c.START:
+            stop = float(self._number_in("stop"))
+            return lambda start: c.check_edges(start, stop)
+        if command is c.STOP:
+            start = float(self._number_in("start"))
+            return lambda stop: c.check_edges(start, stop)
+        return None
+
+    def _number_in(self, value_id: str | None) -> str:
+        """The number part of a soft-key value ("1550.00nm" -> "1550.00"), for the pop-up."""
+        if value_id is None:
+            return ""
+        m = re.match(r"-?\d+(?:\.\d+)?", self.state.value_text(value_id))
+        return m.group(0) if m else ""
 
     # ------------------------------------------------------- from the worker
     @Slot(str)

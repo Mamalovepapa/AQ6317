@@ -2,26 +2,23 @@
 
 Holidays skipped: Dec 24, 25, 30, 31, Jan 1. Weekends skipped.
 
-## Status (updated 2026-12-15)
+## Status (updated 2026-12-16)
 | Step | Status | Rough share of Phase 1 |
 |---|---|---|
 | 0 Set up | mostly done; Windows Python 3.12 still to install | 5% |
 | 1 Command map check | done | 5% |
-| 2 / 2b Layout and AQ6370D-style restyle | done, waiting for Brian's approval of the screenshots | 15% |
+| 2 / 2b Layout and AQ6370D-style restyle | done; interface approved by Maria on 2026-12-16 | 15% |
 | 2c Front panel restyle (optional) | planned | 1% |
 | 3 Transport, simulator, driver, worker thread | done in demo mode; real GPIB not tested yet | 25% |
-| 4 Wire SWEEP / CENTER / SPAN / LEVEL / SETUP, value-entry pop-up | next (the 4 sweep keys already work) | 15% |
-| 5 Markers, peak search, analysis, trace, display, memory | not started | 15% |
+| 4 Wire SWEEP / CENTER / SPAN / LEVEL / SETUP, value-entry pop-up | done in demo mode (Dec 15); 3 keys left, see step 4 | 15% |
+| 5 Markers, peak search, analysis, trace, display, memory | next | 15% |
 | 6 PC functions: Save CSV / PNG, FBG report | not started | 10% |
 | 7 Package (.exe) and test | not started | 9% |
-About 50% of Phase 1 is done (estimate by planned hours). Working in demo mode: Connect, Disconnect,
-AUTO, REPEAT, SINGLE, STOP, LOCAL.
+About 65% of Phase 1 is done (estimate by planned hours). Working in demo mode: Connect, Disconnect,
+AUTO, REPEAT, SINGLE, STOP, LOCAL, and the CENTER, SPAN, LEVEL, SETUP soft keys.
 
 Open items:
 - Install Windows Python 3.12 (64-bit); needed for real GPIB and the .exe.
-- Ask Brian: REF level on the top line (as built) or two divisions down like the real AQ6317B
-  (one constant, `REF_DIVISIONS_FROM_TOP` in `aq6317/model/state.py`). The manual's own GPIB example
-  also plots from REF + 2 to REF - 6 divisions (p. 9-68).
 - Ask Brian for the AQ6317B datasheet, to check parameter ranges and make the simulator realistic.
 - Ask Brian what the old AQ631xOPT V2 program or the analyzer screen could not do (decides priorities).
 
@@ -72,7 +69,7 @@ Check: send the screenshots to Brian/team for approval.
 ## Step 2c — Front panel restyle (optional, small)
 The full front panel (View > Show front panel) still has the old light style from step 2.
 Restyle it in the blue key style of the analyzer page. Keep it, because the DATA ENTRY block
-(keypad, ENTER, step keys, knob) is the only place to type a value until step 4 adds the pop-up.
+(keypad, ENTER, step keys, knob) mirrors the analyzer. Values are typed in the pop-up of step 4; the keypad is not wired.
 Its FUNCTION and SWEEP cards duplicate the key row and RPT/SGL/STP; remove them later only if
 Brian asks. Retake `step2b_frontpanel.png` and the Word update file afterwards.
 
@@ -85,7 +82,7 @@ Prompt:
 > simulator replies, single sweep wait via read_stb, range validation.
 Check: `python -m pytest` all green. Commit.
 
-## Step 4 — Connect UI to driver (Dec 23, Dec 28–29)
+## Step 4 — Connect UI to driver (Dec 23, Dec 28–29) — DONE in demo mode (Dec 15)
 Prompt:
 > Wire SWEEP, CENTER, SPAN, LEVEL, SETUP keys and their soft keys to the driver.
 > Display updates from trace_ready; status bar shows sweep state. Read back every
@@ -93,6 +90,9 @@ Prompt:
 > Add a small value-entry pop-up for soft keys that take a number (the keypad is in the
 > front panel, which is hidden by default since step 2b).
 Check: TEST_CHECKLIST demo items 1–8. Commit.
+Left: SWEEP MKR L1-L2 (needs the line markers of step 5). BASE LVL and PEAK HOLD MODE are greyed
+until the real analyzer answers two questions (VERIFY in GPIB_COMMANDS.md).
+Screenshots: `docs/screenshots/step4_*.png`.
 
 ## Step 5 — Markers, peak search, analysis, trace, display, memory (Jan 4–6)
 Prompt:

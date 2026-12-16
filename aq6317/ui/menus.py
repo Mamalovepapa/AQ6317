@@ -62,7 +62,7 @@ def _number_dialog(name: str) -> Menu:
 # ---------------------------------------------------------------- sub-levels
 PULSE_MENU = Menu("PLS LIGHT", [[
     K("LPF MODE", active=("pulse_mode", "LPF")),
-    _entry("PEAK HOLD\nMODE", "peak_hold", active=("pulse_mode", "PEAK HOLD")),
+    _off("PEAK HOLD\nMODE", value="peak_hold", entry=True, active=("pulse_mode", "PEAK HOLD")),
     K("EXT TRG\nMODE", active=("pulse_mode", "EXT TRG")), RETURN]])
 
 PARAMETER_MENUS: dict[str, Menu] = {
@@ -164,7 +164,7 @@ MENUS: dict[str, Menu] = {m.name: m for m in (
     Menu("LEVEL", [
         [_entry("REF LEVEL", "ref_level"),
          _entry("LOG SCALE", "log_scale", active=("level_scale", "LOG")),
-         K("LIN SCALE", active=("level_scale", "LIN")), K("BASE LVL", "base_level"),
+         K("LIN SCALE", active=("level_scale", "LIN")), _off("BASE LVL", value="base_level"),
          _entry("PEAK\n→REF LEVEL"), _toggle("AUTO\nREF LEVEL", "auto_ref"),
          _toggle("dBm\ndBm/nm", "level_unit", ("dBm", "dBm/nm"))],
         [_off("SUB LOG"), _off("SUB LIN"), _off("SUB SCALE\ndB/km"), _off("SUB SCALE\n%/D"),

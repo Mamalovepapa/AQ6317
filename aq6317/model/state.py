@@ -7,15 +7,18 @@ analyzer's `?` replies (driver.read_state()).
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, NamedTuple
+
+from aq6317.instrument import commands
 
 TRACES = ("A", "B", "C")            # the AQ6317B has three traces
 
 HORIZONTAL_DIVISIONS = 10
 LOG_DIVISIONS = 8                   # LOG scale: 8 DIV (manual p. 5-21)
-# Divisions between the top line and the REF line. 0 = REF is the top line (requested for
-# step 2b). The real AQ6317B draws REF 2 divisions below the top in LOG scale (p. 5-21).
-REF_DIVISIONS_FROM_TOP = 0
+LIN_DIVISIONS = 10                  # linear scale: 10 DIV, REF at the top, base level 0 (p. 5-21)
+# LOG scale: the AQ6317B draws REF 2 divisions below the top line (p. 5-21; confirmed by the
+# client 2026-12-16). In linear scale REF is the top line.
+REF_DIVISIONS_FROM_TOP = 2
 
 
 def _default_options() -> dict[str, str]:
@@ -37,12 +40,28 @@ def _default_options() -> dict[str, str]:
     }
 
 
+class LevelAxis(NamedTuple):
+    top: float                  # value of the top line, in `unit` (dBm, or the linear unit)
+    bottom: float
+    divisions: int              # 8 in LOG scale, 10 in linear scale
+    ref_division: int           # how many divisions below the top the REF line is
+    labels: tuple[str, ...]     # one per 2 divisions, from the top
+    ref_text: str
+    unit: str                   # "dBm", "dBm/nm", "mW", "µW/nm" ...
+    unit_w: float | None        # W per unit for a linear axis, None in LOG scale
+
+
+def _digits(v: float) -> str:
+    return f"{v:.2f}" if abs(v) < 10 else f"{v:.1f}" if abs(v) < 100 else f"{v:.0f}"
+
+
 @dataclass
 class InstrumentState:
     center_nm: float = 1550.00
     span_nm: float = 10.0
     ref_level_dbm: float = -20.0
-    scale_db_div: float = 10.0         # LOG scale; linear scale is not drawn yet
+    ref_level_w: float = 1e-5          # the same level in W; exact in linear scale
+    scale_db_div: float = 10.0         # LOG scale; in linear scale 1/10 of the reference level per division
     resolution_nm: float = 0.05
     sensitivity: str = "NORM HOLD"
     average: int = 1
@@ -82,12 +101,30 @@ class InstrumentState:
         return self.center_nm + self.span_nm / 2
 
     @property
+    def is_linear(self) -> bool:
+        return self.options["level_scale"] == "LIN"
+
+    @property
     def top_dbm(self) -> float:
         return self.ref_level_dbm + REF_DIVISIONS_FROM_TOP * self.scale_db_div
 
     @property
     def bottom_dbm(self) -> float:
         return self.top_dbm - LOG_DIVISIONS * self.scale_db_div
+
+    def level_axis(self) -> LevelAxis:
+        """Everything the screen needs for the vertical axis, in LOG or linear scale."""
+        per_nm = "/nm" if self.options["level_unit"] == "dBm/nm" else ""
+        if not self.is_linear:
+            top, div = self.top_dbm, self.scale_db_div
+            labels = tuple(f"{top - 2 * i * div:.1f}" for i in range(LOG_DIVISIONS // 2 + 1))
+            return LevelAxis(top, self.bottom_dbm, LOG_DIVISIONS, REF_DIVISIONS_FROM_TOP, labels,
+                             f"{self.ref_level_dbm:.1f}", "dBm" + per_nm, None)
+        watts = min(commands.LINEAR_MAX_W, max(commands.LINEAR_MIN_W, self.ref_level_w))
+        level = commands.linear_level(watts)
+        top = watts / level.unit_w
+        labels = tuple(_digits(top * (1 - 2 * i / LIN_DIVISIONS)) for i in range(LIN_DIVISIONS // 2 + 1))
+        return LevelAxis(top, 0.0, LIN_DIVISIONS, 0, labels, level.text, level.unit + per_nm, level.unit_w)
 
     @property
     def sampling_text(self) -> str:
@@ -108,6 +145,9 @@ class InstrumentState:
             "sampling": self.sampling_text,
             "sweep_state": self.sweep_state,
         }
+        if self.is_linear:
+            axis = self.level_axis()
+            measured["ref_level"] = f"{axis.ref_text}{axis.unit}"
         if name in measured:
             return measured[name]
         if name.startswith("trace_mode_"):
