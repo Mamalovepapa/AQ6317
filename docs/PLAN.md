@@ -2,12 +2,12 @@
 
 Holidays skipped: Dec 24, 25, 30, 31, Jan 1. Weekends skipped.
 
-## Status (updated 2026-12-15)
+## Status (updated 2026-12-16)
 | Step | Status | Rough share of Phase 1 |
 |---|---|---|
 | 0 Set up | mostly done; Windows Python 3.12 still to install | 5% |
 | 1 Command map check | done | 5% |
-| 2 / 2b Layout and AQ6370D-style restyle | done, waiting for Brian's approval of the screenshots | 15% |
+| 2 / 2b Layout and AQ6370D-style restyle | done; interface approved by Maria on 2026-12-16 | 15% |
 | 2c Front panel restyle (optional) | planned | 1% |
 | 3 Transport, simulator, driver, worker thread | done in demo mode; real GPIB not tested yet | 25% |
 | 4 Wire SWEEP / CENTER / SPAN / LEVEL / SETUP, value-entry pop-up | done in demo mode (Dec 15); 3 keys left, see step 4 | 15% |
@@ -19,9 +19,6 @@ AUTO, REPEAT, SINGLE, STOP, LOCAL, and the CENTER, SPAN, LEVEL, SETUP soft keys.
 
 Open items:
 - Install Windows Python 3.12 (64-bit); needed for real GPIB and the .exe.
-- Ask Brian: REF level on the top line (as built) or two divisions down like the real AQ6317B
-  (one constant, `REF_DIVISIONS_FROM_TOP` in `aq6317/model/state.py`). The manual's own GPIB example
-  also plots from REF + 2 to REF - 6 divisions (p. 9-68).
 - Ask Brian for the AQ6317B datasheet, to check parameter ranges and make the simulator realistic.
 - Ask Brian what the old AQ631xOPT V2 program or the analyzer screen could not do (decides priorities).
 

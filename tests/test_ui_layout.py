@@ -131,12 +131,13 @@ def test_trace_status_shows_a_b_c_only(window):
         "A:WRITE /DSP", "B:FIX /BLK", "C:FIX /BLK"]
 
 
-def test_graph_is_10_by_8_with_ref_at_the_top(window):
+def test_graph_is_10_by_8_with_ref_two_divisions_down(window):
     (x0, x1), (y0, y1) = window.display.plot.getPlotItem().vb.viewRange()
     s = window.state
     assert (x0, x1) == pytest.approx((s.start_nm, s.stop_nm))
-    assert y1 == pytest.approx(s.ref_level_dbm)
-    assert y0 == pytest.approx(s.ref_level_dbm - 8 * s.scale_db_div)
+    assert y1 == pytest.approx(s.ref_level_dbm + 2 * s.scale_db_div)       # manual p. 5-21
+    assert y0 == pytest.approx(s.ref_level_dbm - 6 * s.scale_db_div)
+    assert window.display.ref_tag.pos().y() == pytest.approx(s.ref_level_dbm)
     assert len(window.display.grid_x) == 10 - 1
     assert sum(line.isVisible() for line in window.display.grid_y) == 8 - 1
 

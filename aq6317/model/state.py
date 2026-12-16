@@ -16,9 +16,9 @@ TRACES = ("A", "B", "C")            # the AQ6317B has three traces
 HORIZONTAL_DIVISIONS = 10
 LOG_DIVISIONS = 8                   # LOG scale: 8 DIV (manual p. 5-21)
 LIN_DIVISIONS = 10                  # linear scale: 10 DIV, REF at the top, base level 0 (p. 5-21)
-# Divisions between the top line and the REF line. 0 = REF is the top line (requested for
-# step 2b). The real AQ6317B draws REF 2 divisions below the top in LOG scale (p. 5-21).
-REF_DIVISIONS_FROM_TOP = 0
+# LOG scale: the AQ6317B draws REF 2 divisions below the top line (p. 5-21; confirmed by the
+# client 2026-12-16). In linear scale REF is the top line.
+REF_DIVISIONS_FROM_TOP = 2
 
 
 def _default_options() -> dict[str, str]:

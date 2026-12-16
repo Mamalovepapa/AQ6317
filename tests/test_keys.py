@@ -205,7 +205,7 @@ def test_ref_level_and_log_scale(qapp, win):
     press(win, "LEVEL", "LOG SCALE")
     wait_until(qapp, lambda: win.display.setting_labels["dB/D"].text() == "5.0")
     (y0, y1) = win.display.plot.getPlotItem().vb.viewRange()[1]
-    assert (y0, y1) == pytest.approx((-70.0, -30.0))
+    assert (y0, y1) == pytest.approx((-60.0, -20.0))                 # REF -30 is 2 divisions below the top
     assert win.softkeys.buttons[0].value == "-30.0dBm"
 
 

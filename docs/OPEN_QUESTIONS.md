@@ -9,6 +9,7 @@
 | 5 | Light or dark window theme? | Light (Rev B), dark instrument screen |
 
 Decided:
+- REF level position: match the analyzer, 2 divisions below the top in LOG scale — Maria 2026-12-16.
 - Python + PyVISA + PySide6 (not Yokogawa LabVIEW library) — plan approved 2026-12-11.
 - Claude Code (Claude Pro, one month, reimbursed) — approved 2026-12-11.
 - AQ6317 program before the OptoSigma stage program — Brian 2026-12-10.
