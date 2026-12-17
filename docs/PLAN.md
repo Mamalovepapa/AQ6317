@@ -11,7 +11,7 @@ Holidays skipped: Dec 24, 25, 30, 31, Jan 1. Weekends skipped.
 | 2c Front panel restyle (optional) | planned | 1% |
 | 3 Transport, simulator, driver, worker thread | done in demo mode; real GPIB not tested yet | 25% |
 | 4 Wire SWEEP / CENTER / SPAN / LEVEL / SETUP, value-entry pop-up | done in demo mode (Dec 15); 3 keys left, see step 4 | 15% |
-| 5 Markers, peak search, analysis, trace, display, memory | in progress: markers done (part 1 of 6) | 15% |
+| 5 Markers, peak search, analysis, trace, display, memory | in progress: markers and peak search done (parts 1 and 2 of 6) | 15% |
 | 6 PC functions: Save CSV / PNG, FBG report | not started | 10% |
 | 7 Package (.exe) and test | not started | 9% |
 About 65% of Phase 1 is done (estimate by planned hours). Working in demo mode: Connect, Disconnect,
@@ -95,7 +95,7 @@ until the real analyzer answers two questions (VERIFY in GPIB_COMMANDS.md).
 Screenshots: `docs/screenshots/step4_*.png`.
 
 ## Step 5 — Markers, peak search, analysis, trace, display, memory (Jan 4–6)
-Parts, one commit or more each: 1 markers (done), 2 peak search, 3 analysis, 4 trace, 5 display, 6 memory.
+Parts, one commit or more each: 1 markers (done), 2 peak search (done), 3 analysis, 4 trace, 5 display, 6 memory.
 Part 1 also finished SWEEP MKR L1-L2. LINE MARKER 3 and 4 work in LOG scale only (VERIFY).
 Prompt:
 > Wire MARKER, PEAK SEARCH, ANALYSIS, TRACE, DISPLAY, MEMORY, LOCAL per the

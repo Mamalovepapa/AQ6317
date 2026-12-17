@@ -182,6 +182,9 @@ LOG scale only until this is tested.
 | `ATSR*` | 1 / 0 | auto search. Query `ATSR?` | 9-13 | MANUAL |
 | `MODIF**.**` | 0.01–50.00 dB | mode difference (MODE DIFF). Query `MODIF?` | 9-13 | MANUAL |
 
+`NSRR`/`MSRL`: p. 9-13 says the *largest* peak on that side, p. 5-40 only "the peak on the right". The
+simulator follows p. 9-13. Test on hardware with three or more peaks (it could be the nearest one).
+
 ## Analysis ([ANALYSIS], Table 9-2 10/36–17/36)
 | Code | Parameter | Meaning | Page | Status |
 |---|---|---|---|---|

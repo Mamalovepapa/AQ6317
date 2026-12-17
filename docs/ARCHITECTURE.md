@@ -35,6 +35,8 @@ Linear scale: 10 divisions, REF level on top, zero at the bottom (`level_axis()`
 The driver remembers which markers the PC has set and asks only for those, because the manual does
 not say what the analyzer answers for a marker that is off. `InstrumentState.markers`: "" = moving
 marker, "01" to "200" = fixed. A marker that is missing in a new state has been cleared.
+Peak, bottom and auto search run in the analyzer (`PKSR`, `BTSR`, `ATSR`), not on the PC; the driver
+then reads the marker back. The PEAK SEARCH function key also runs the search, like on the analyzer.
 
 ## Sweeps
 - SINGLE: poll the status byte every 0.2 s until DT RDY, then read the traces. Every 2 s
