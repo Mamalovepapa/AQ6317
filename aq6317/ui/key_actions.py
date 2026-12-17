@@ -142,6 +142,14 @@ ACTIONS: dict[tuple[str, str], Action] = {
     ("MARKER", "OFFSET\nSPACING"): Flip(c.MARKER_DIFFERENCE, "marker_diff"),
     ("MARKER", "LVL DIGIT"): Digits(),
     ("MARKER", "MKR AUTO\nUPDATE"): Flip(c.MARKER_AUTO_UPDATE, "marker_update"),
+    # [PEAK SEARCH]
+    ("PEAK SEARCH", "PEAK\nSEARCH"): Run(c.PEAK_SEARCH),
+    ("PEAK SEARCH", "BOTTOM\nSEARCH"): Run(c.BOTTOM_SEARCH),
+    ("PEAK SEARCH", "NEXT\nSEARCH"): Run(c.NEXT_SEARCH),
+    ("PEAK SEARCH", "NEXT SRCH\nRIGHT"): Run(c.NEXT_RIGHT),
+    ("PEAK SEARCH", "NEXT SRCH\nLEFT"): Run(c.NEXT_LEFT),
+    ("PEAK SEARCH", "AUTO\nSEARCH"): Flip(c.AUTO_SEARCH, "auto_search"),
+    ("PEAK SEARCH", "MODE DIFF"): Entry(c.MODE_DIFFERENCE, "Mode difference", "mode_diff"),
     # The same marker keys are in two or three menus.
     **{(menu, label): action for menu in ("MARKER", "PEAK SEARCH") for label, action in {
         "SET\nMARKER 1&2": Do("set_marker_1_2"),

@@ -259,6 +259,9 @@ class SpectrumDisplay(QFrame):
     def _build_footer(self) -> QHBoxLayout:
         row = QHBoxLayout()
         row.setSpacing(4)
+        self.lbl_flags = _label("", "valueBox", _CENTER)       # reversed text, like on the analyzer
+        self.lbl_flags.hide()
+        row.addWidget(self.lbl_flags)
         self.lbl_hover = _label("", "screenHint")
         row.addWidget(self.lbl_hover, 1)
         self.sweep_buttons: dict[str, QPushButton] = {}
@@ -368,8 +371,16 @@ class SpectrumDisplay(QFrame):
             self.marker_labels[i].setText(state.marker_text(value) if value else "")
             self.marker_diffs[i].setText(state.difference_text(diff) if diff else "")
 
-        self.moving_marker.setData([moving[0]] if moving else [], [float(self._y(moving[1]))] if moving else [])
-        fixed = [(n, v[0], float(self._y(v[1]))) for n, v in state.markers.items() if n]
+        def height(dbm: float) -> float:
+            """A marker above or below the screen is drawn at the edge; its value stays right (p. 5-39)."""
+            return min(self._axis.top, max(self._axis.bottom, float(self._y(dbm))))
+
+        flags = [text for option, text in (("sweep_mkr", "SWP 1-2"), ("auto_search", "AUT SRC"), ("search_l1l2", "SRC 1-2"))
+                 if state.options[option] == "ON"]
+        self.lbl_flags.setText("  ".join(flags) and f" {'  '.join(flags)} ")
+        self.lbl_flags.setVisible(bool(flags))
+        self.moving_marker.setData([moving[0]] if moving else [], [height(moving[1])] if moving else [])
+        fixed = [(n, v[0], height(v[1])) for n, v in state.markers.items() if n]
         self.fixed_markers.setData([x for _n, x, _y in fixed], [y for _n, _x, y in fixed])
         while len(self.fixed_marker_names) < len(fixed):
             text = pg.TextItem("", color=MARKER_COLOUR, anchor=(0.5, 1.2))

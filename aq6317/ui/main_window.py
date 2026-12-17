@@ -269,6 +269,9 @@ class MainWindow(QMainWindow):
         if name in MENU_KEYS:
             self.tabs.setCurrentIndex(0)
             self.open_menu(name)
+            if name == "PEAK SEARCH" and self.is_connected:     # the key also runs the search (p. 5-38)
+                bottom = self.state.value_text("search_kind") == "BOTTOM"
+                self.worker.call("execute", c.BOTTOM_SEARCH if bottom else c.PEAK_SEARCH)
         elif name == "LOCAL":
             if self._check_connected():
                 self.worker.go_to_local()

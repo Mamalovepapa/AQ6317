@@ -11,7 +11,7 @@ format of the manual (Table 9-4) and copies the traps of the real unit:
   ignored and set the WARN bit (manual p. 9-61 (1)).
 - a marker that is not set gets no reply here (CMDERR): the manual does not say what the real
   unit answers, so the driver must never ask.
-Not simulated yet (PLAN step 5): searches, analysis, hold / average / calculated traces, split
+Not simulated yet (PLAN step 5): analysis, hold / average / calculated traces, split
 display, label, memory. Those codes set CMDERR here.
 """
 
@@ -36,7 +36,7 @@ _STORED = (                          # settings that only need to be kept and re
     c.LEVEL_UNIT, c.RESOLUTION, c.AVERAGE, c.SAMPLING, c.RESOLUTION_CORRECTION,
     c.WAVELENGTH_BASIS, c.SWEEP_INTERVAL, c.ACTIVE_TRACE, c.X_UNIT,
     c.SWEEP_BETWEEN_MARKERS, c.SEARCH_BETWEEN_MARKERS, c.MULTI_MARKER, c.MARKER_DIFFERENCE,
-    c.MARKER_DIGITS, c.MARKER_AUTO_UPDATE, c.MARKER_UNIT,
+    c.MARKER_DIGITS, c.MARKER_AUTO_UPDATE, c.MARKER_UNIT, c.AUTO_SEARCH, c.MODE_DIFFERENCE,
 )
 _LINE_MARKERS = {1: c.LINE_MARKER_1, 2: c.LINE_MARKER_2, 3: c.LINE_MARKER_3, 4: c.LINE_MARKER_4}
 _LINEAR_REF_CODES = {code: unit_w for _name, unit_w, code in c.POWER_UNITS}
@@ -66,6 +66,24 @@ def spectrum_dbm(kind: str, wl: np.ndarray, resolution: float, floor: float,
     return 10 * np.log10(power + 10 ** (floor / 10) * 10 ** (noise / 10))
 
 
+def modes(level: np.ndarray, difference: float) -> list[int]:
+    """Positions of the peaks that stand at least `difference` dB above the valleys next to them."""
+    found: list[int] = []
+    up, low, high, high_at = False, level[0], level[0], 0
+    for i, v in enumerate(level.tolist()):
+        if not up:
+            if v < low:
+                low = v
+            elif v - low >= difference:
+                up, high, high_at = True, v, i
+        elif v > high:
+            high, high_at = v, i
+        elif high - v >= difference:
+            found.append(high_at)
+            up, low = False, v
+    return found
+
+
 class Simulator:
     def __init__(self, spectrum: str = "FBG", clock: Callable[[], float] = time.monotonic,
                  seed: int | None = None):
@@ -81,7 +99,8 @@ class Simulator:
         self._values: dict[str, float] = {d.code: 0 for d in _STORED}
         self._values.update({c.CENTER.code: 1550.0, c.SPAN.code: 10.0, c.RESOLUTION.code: 0.05,
                              c.AVERAGE.code: 1, c.SAMPLING.code: 1001,
-                             c.MULTI_MARKER.code: 1, c.MARKER_DIGITS.code: 1})
+                             c.MULTI_MARKER.code: 1, c.MARKER_DIGITS.code: 1,
+                             c.MODE_DIFFERENCE.code: 3.0})
         self._sensitivity = "NORM HOLD"
         self._light = "CW"
         self._pulse = 0                                    # PLMOD?: 0 LPF, 1 EXT TRG
@@ -94,6 +113,7 @@ class Simulator:
         self._marker: float | None = None                  # moving marker, nm; it sits on the active trace
         self._fixed_markers: dict[int, tuple[float, float]] = {}       # number -> (nm, dBm)
         self._lines: dict[int, float] = {}                 # line marker 1, 2 in nm; 3, 4 in dBm
+        self._search_kind = "PEAK"
         self._decimals = 2                                 # LDTDIG
 
         self._sweep = "STOP"
@@ -147,6 +167,9 @@ class Simulator:
             c.MARKER_TO_CENTER: self._marker_to_center, c.MARKER_TO_REF: self._marker_to_ref,
             c.CLEAR_MARKERS: self._clear_markers, c.CLEAR_LINE_MARKERS: lambda: self._lines.clear(),
             c.LINE_MARKERS_TO_SPAN: self._lines_to_span,
+            c.PEAK_SEARCH: lambda: self._search("PEAK"), c.BOTTOM_SEARCH: lambda: self._search("BOTTOM"),
+            c.NEXT_SEARCH: lambda: self._next_search(0), c.NEXT_RIGHT: lambda: self._next_search(1),
+            c.NEXT_LEFT: lambda: self._next_search(-1),
         }
         for decimals, code in c.LEVEL_DECIMALS.items():
             actions[code] = put("_decimals", decimals)
@@ -182,6 +205,7 @@ class Simulator:
             c.SENSITIVITY.query: lambda: key_of(c.SENSITIVITY.replies, self._sensitivity),
             c.LIGHT_MODE.query: lambda: key_of(c.LIGHT_MODE.replies, self._light),
             c.MARKER_QUERY: self._marker_reply,
+            c.SEARCH_KIND_QUERY: lambda: key_of(c.SEARCH_KINDS, self._search_kind),
             c.LINE_MARKER_1.query: lambda: self._line_reply(1),
             c.LINE_MARKER_2.query: lambda: self._line_reply(2),
             c.LINE_LEVEL_QUERIES[3]: lambda: self._line_reply(3),
@@ -224,6 +248,39 @@ class Simulator:
             if name in (c.START.code, c.STOP.code) and self._set_edge(name, value):
                 return
         self._set_bits(c.STB_CMDERR)         # wrong code, wrong value, or not simulated yet
+
+    # -------------------------------------------------------------- searches
+    def _search_area(self) -> tuple[np.ndarray, np.ndarray]:
+        """The visible part of the active trace, or the part between L1 and L2. Bottom search: upside down."""
+        wl, level = self._trace(self._active)
+        low, high = self._start_wl, self._stop_wl
+        if self._values[c.SEARCH_BETWEEN_MARKERS.code] and {1, 2} <= self._lines.keys():
+            low, high = sorted((self._lines[1], self._lines[2]))
+        inside = (wl >= low - 1e-6) & (wl <= high + 1e-6)
+        return wl[inside], level[inside] if self._search_kind == "PEAK" else -level[inside]
+
+    def _search(self, kind: str) -> None:
+        self._search_kind = kind
+        wl, height = self._search_area()
+        if len(wl):
+            self._marker = float(wl[np.argmax(height)])
+        else:
+            self._set_bits(c.STB_WARN)
+
+    def _next_search(self, side: int) -> None:
+        """0: the next lower peak. 1 / -1: the highest peak on the right / left (p. 9-13).
+        Nothing found: the marker stays (p. 5-39)."""
+        if self._marker is None:
+            self._set_bits(c.STB_WARN)
+            return
+        wl, height = self._search_area()
+        if not len(wl):
+            return
+        now = self._marker_level() * (1 if self._search_kind == "PEAK" else -1)
+        found = [i for i in modes(height, self._values[c.MODE_DIFFERENCE.code])
+                 if (height[i] < now if side == 0 else (wl[i] - self._marker) * side > 1e-6)]
+        if found:
+            self._marker = float(wl[max(found, key=lambda i: height[i])])
 
     def _answer(self, reply: str | None) -> None:
         if reply is None:
@@ -474,6 +531,8 @@ class Simulator:
         self._set_bits(c.STB_DT_RDY)
         if self._values[c.MARKER_AUTO_UPDATE.code]:
             self._fixed_markers = {n: (nm, self._level_at(nm)) for n, (nm, _old) in self._fixed_markers.items()}
+        if self._values[c.AUTO_SEARCH.code]:
+            self._search(self._search_kind)
         if self._values[c.AUTO_CENTER.code]:
             self._peak_to_center()
         if self._values[c.AUTO_REF.code]:

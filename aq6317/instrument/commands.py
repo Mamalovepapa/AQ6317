@@ -239,6 +239,8 @@ def fixed_marker_query(number: int) -> str:
 
 # ----------------------------------------------------------------- peak search
 PEAK_SEARCH, BOTTOM_SEARCH = "PKSR", "BTSR"
+SEARCH_KIND_QUERY = "PKSR?"
+SEARCH_KINDS = {1: "PEAK", 0: "BOTTOM"}
 NEXT_SEARCH, NEXT_RIGHT, NEXT_LEFT = "NSR", "NSRR", "MSRL"               # MSRL: as printed
 AUTO_SEARCH = Toggle("ATSR")
 MODE_DIFFERENCE = Number("MODIF", 0.01, 50, 2, "dB", label="Mode difference")
@@ -299,6 +301,7 @@ RECALL_TRACE = {t: Number(f"RCL{t}", 0, 31, label="Memory", has_query=False) for
 ACTIONS = frozenset({
     PEAK_TO_CENTER, WIDTH_TO_SPAN, PEAK_TO_REF, LINEAR_SCALE, PULSE_LPF, PULSE_EXT_TRIGGER,
     MARKER_TO_CENTER, MARKER_TO_REF, LINE_MARKERS_TO_SPAN,
+    PEAK_SEARCH, BOTTOM_SEARCH, NEXT_SEARCH, NEXT_RIGHT, NEXT_LEFT,
 })
 
 
@@ -339,7 +342,7 @@ def definitions() -> list[object]:
         else:
             yield v
 
-    skip = {"SWEEP_STATES", "LINEAR_UNITS", "POWER_UNITS", "PULSE_REPLIES", "ACTIONS", "LINEAR_MIN_W",
+    skip = {"SWEEP_STATES", "LINEAR_UNITS", "POWER_UNITS", "PULSE_REPLIES", "SEARCH_KINDS", "ACTIONS", "LINEAR_MIN_W",
             "LINEAR_MAX_W", "STB_DT_RDY", "STB_DONE", "STB_WARN", "STB_CMDERR", "STB_BUFOVR", "STB_RQS"}
     found = []
     for name, value in globals().items():

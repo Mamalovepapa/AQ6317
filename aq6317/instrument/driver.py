@@ -186,11 +186,16 @@ class AQ6317:
         """Run a code without a value (PEAK to CENTER and so on). Only codes from commands.ACTIONS."""
         if code not in c.ACTIONS:
             raise ValueError(f"{code!r} is not an action code of commands.py")
-        if code in (c.MARKER_TO_CENTER, c.MARKER_TO_REF):
+        if code in (c.MARKER_TO_CENTER, c.MARKER_TO_REF, c.NEXT_SEARCH, c.NEXT_RIGHT, c.NEXT_LEFT):
             self._need_marker()
         elif code == c.LINE_MARKERS_TO_SPAN:
             self._need_lines()
+        search = code in (c.PEAK_SEARCH, c.BOTTOM_SEARCH)
+        if search:
+            self._marker_unit_nm()
         self._write(code)
+        if search:                                   # these put the moving marker on the trace
+            self._moving = True
 
     def set_pulse_mode(self, name: str) -> None:
         """LPF or EXT TRG. Only valid in pulse light measurement."""
@@ -211,6 +216,13 @@ class AQ6317:
         self._lines: set[int] = set()
         self._nm_sent = False
         self._auto_update = False
+        self._auto_search = False
+
+    def _sweep_done(self) -> None:
+        """AUTO SEARCH: the analyzer has set the moving marker itself at the end of the sweep."""
+        if self._auto_search:
+            self._marker_unit_nm()
+            self._moving = True
 
     def _need_marker(self) -> None:
         if not self._moving:
@@ -280,14 +292,26 @@ class AQ6317:
     def _read_marker(self, query: str) -> tuple[float, float]:
         return parse_marker(self._query(query), query)
 
+    def _marker_or_gone(self, query: str) -> tuple[float, float] | None:
+        """None = no reply: the marker was cleared on the analyzer itself. Do not ask for it again."""
+        try:
+            return self._read_marker(query)
+        except TransportTimeout:
+            self._warn(f"{query}: no reply. The marker is no longer set on the analyzer")
+            return None
+
     def read_markers(self, all_fixed: bool = True) -> dict[str, Any]:
         """Markers as fields of InstrumentState. A fixed marker changes only with MKR AUTO UPDATE."""
         markers: dict[str, tuple[float, float]] = {}
         if self._moving:
-            markers[""] = self._read_marker(c.MARKER_QUERY)
+            value = self._marker_or_gone(c.MARKER_QUERY)
+            if value is None:
+                self._moving = False
+            else:
+                markers[""] = value
         if all_fixed:
-            for n in self._fixed:
-                self._fixed[n] = self._read_marker(c.fixed_marker_query(n))
+            replies = {n: self._marker_or_gone(c.fixed_marker_query(n)) for n in self._fixed}
+            self._fixed = {n: value for n, value in replies.items() if value is not None}
         markers.update({f"{n:02d}": value for n, value in sorted(self._fixed.items())})
         lines = {}
         for n in sorted(self._lines):
@@ -347,11 +371,16 @@ class AQ6317:
                                 ("sweep_mkr", c.SWEEP_BETWEEN_MARKERS),
                                 ("search_l1l2", c.SEARCH_BETWEEN_MARKERS),
                                 ("multi_marker", c.MULTI_MARKER), ("marker_diff", c.MARKER_DIFFERENCE),
-                                ("marker_update", c.MARKER_AUTO_UPDATE)):
+                                ("marker_update", c.MARKER_AUTO_UPDATE),
+                                ("auto_search", c.AUTO_SEARCH)):
             value = self._optional(command.query)
             if value is not None:
                 options[option] = command.names[1 if value else 0]
         self._auto_update = options.get("marker_update") == "ON"
+        self._auto_search = options.get("auto_search") == "ON"
+        kind = self._optional(c.SEARCH_KIND_QUERY)
+        if kind in c.SEARCH_KINDS:
+            options["search_kind"] = c.SEARCH_KINDS[kind]
         light = self._optional(c.LIGHT_MODE.query)
         if light is not None:
             options["light_mode"] = c.LIGHT_MODE.replies.get(light, "CW")
@@ -366,6 +395,7 @@ class AQ6317:
         digits = self._optional(c.MARKER_DIGITS.query)
         if digits is not None:
             key_values["level_digit"] = str(digits + 1)
+        key_values["mode_diff"] = f"{self._number(c.MODE_DIFFERENCE.query):.2f}dB"
         active = self._optional(c.ACTIVE_TRACE.query)
         if active is not None and 0 <= active < len(c.TRACES):
             options["active_trace"] = c.TRACES[active]
@@ -415,6 +445,8 @@ class AQ6317:
     def poll(self) -> int:
         """Serial poll. This also clears the byte, so errors are reported here."""
         stb = self._t.read_stb()
+        if stb & c.STB_DT_RDY:
+            self._sweep_done()
         if stb & c.STB_CMDERR:
             self._warn("The analyzer reports a command error (CMDERR)")
         if stb & c.STB_BUFOVR:
@@ -441,6 +473,7 @@ class AQ6317:
             return True
         if not self._sweep_seen:
             raise InstrumentError("The analyzer did not start the sweep")
+        self._sweep_done()
         self._warn("Sweep end found with SWEEP?; the status byte did not report it")
         return True
 

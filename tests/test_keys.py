@@ -12,7 +12,7 @@ from aq6317.ui import key_actions as ka
 from aq6317.ui import main_window, value_entry
 from aq6317.ui.menus import MENUS, PULSE_MENU, NOT_IN_VERSION, walk
 
-WIRED_MENUS = ("CENTER", "SPAN", "LEVEL", "SETUP", "MARKER")
+WIRED_MENUS = ("CENTER", "SPAN", "LEVEL", "SETUP", "MARKER", "PEAK SEARCH")
 
 
 def all_keys(menu):
