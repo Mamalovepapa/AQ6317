@@ -31,6 +31,11 @@ Connect worker signals to QObject methods, not lambdas, so Qt delivers them in t
 
 Linear scale: 10 divisions, REF level on top, zero at the bottom (`level_axis()` in `model/state.py`).
 
+## Markers
+The driver remembers which markers the PC has set and asks only for those, because the manual does
+not say what the analyzer answers for a marker that is off. `InstrumentState.markers`: "" = moving
+marker, "01" to "200" = fixed. A marker that is missing in a new state has been cleared.
+
 ## Sweeps
 - SINGLE: poll the status byte every 0.2 s until DT RDY, then read the traces. Every 2 s
   `SWEEP?` is asked as a backup. There is no time limit: many averages can take long.

@@ -153,7 +153,7 @@ Sub-scale codes on LEVEL page 2/2 (`SLOG`, `SLIN`, `SKM`, `SPS`, `LOFST`, `LOFSK
 | `MKCL` | – | clear moving marker, fixed markers and marker values | 9-11 | MANUAL |
 | `L1MK****.***` `L2MK****.***` | 0.000–2350.000 nm | wavelength line markers 1/2 | 9-11 | MANUAL (queries `L1MK?` `L2MK?` USED) |
 | `L3DBM****.**` `L4DBM****.**` | −150.00 to 40.00 dBm | level line markers 3/4 in LOG scale | 9-12 | MANUAL (queries `L3MK?` `L4MK?` USED) |
-| `L3LN*.***E±**` `L4LN*.***E±**` | 0 to 1.360E+02 | level line markers 3/4 in LIN scale | 9-12 | MANUAL |
+| `L3LN*.***E±**` `L4LN*.***E±**` | 0 to 1.360E+02 | level line markers 3/4 in LIN scale. Not used: see VERIFY below | 9-12 | VERIFY |
 | `SP=LM` | – | L1–L2 → sweep span | 9-12 | MANUAL |
 | `SRLMK*` | 1 / 0 | peak search / analysis between L1 and L2. Query `SRLMK?` | 9-12 | MANUAL |
 | `LMKCL` | – | clear line markers | 9-12 | MANUAL |
@@ -162,6 +162,13 @@ Sub-scale codes on LEVEL page 2/2 (`SLOG`, `SLIN`, `SKM`, `SPS`, `LOFST`, `LOFSK
 | `FIG*` | 0 = 1 digit, 1 = 2 digits, 2 = 3 digits | marker level decimals (LVL DIGIT). Query `FIG?` | 9-12 | MANUAL |
 | `MKRUP*` | 0 / 1 | marker auto update. Query `MKRUP?` | 9-12 | MANUAL |
 | `MKUNT*` | 0 nm, 1 THz | marker unit. Query `MKUNT?` | 9-12 | MANUAL |
+
+**VERIFY — markers that are not set:** the manual does not say what `MKR?`, `MKR?n` and `L1MK?`…`L4MK?`
+answer when that marker is off. The program asks only for markers it has set itself, so markers
+placed on the analyzer before connecting are not shown. Test: `MKCL`, then `MKR?`.
+
+**VERIFY — `L3LN` / `L4LN` unit:** "0 to 1.360E±02" has no unit. LINE MARKER 3 and 4 can be set in
+LOG scale only until this is tested.
 
 `L3DB`/`L4DB` (SUBLOG), `FMKR`, `L1FMK`, `L2FMK` (THz) and `MKRPRT` (printer) are not in Phase 1.
 

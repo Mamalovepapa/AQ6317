@@ -41,3 +41,4 @@ Items 2–8 are covered by automatic tests (`tests/test_keys.py`, `tests/test_wo
 | R11 | REPEAT for 10 minutes, `LDATA` read during the sweep | trace updates, no errors, sweep not disturbed |
 | R12 | SGL: log shows no "status byte did not report it" | status byte works with this adapter |
 | R13 | `BASL` unit and `PLMOD?` in PEAK HOLD (VERIFY in GPIB_COMMANDS.md) | answers noted, the two keys enabled |
+| R14 | `MKCL` then `MKR?`; `L3LN` unit; markers set on the analyzer (VERIFY in GPIB_COMMANDS.md) | answers noted |
