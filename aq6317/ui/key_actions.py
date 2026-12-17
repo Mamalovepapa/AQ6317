@@ -62,7 +62,29 @@ class Pulse:
     name: str
 
 
-Action = Entry | Pick | Flip | Run | Set | Select | Pulse
+@dataclass(frozen=True)
+class Do:
+    """Call a driver method that takes no value (SET MARKER 1&2)."""
+    method: str
+
+
+@dataclass(frozen=True)
+class Ask:
+    """Ask for a number, then call a driver method with `args` and the number (markers)."""
+    method: str
+    command: c.Number
+    title: str
+    value_id: str
+    args: tuple[int, ...] = ()
+    log_only: bool = False               # only in LOG scale
+
+
+@dataclass(frozen=True)
+class Digits:
+    """LVL DIGIT: 1, 2 or 3 decimals."""
+
+
+Action = Entry | Pick | Flip | Run | Set | Select | Pulse | Do | Ask | Digits
 
 # CENTER 1-6 presets: the values shown on the keys in menus.py
 CENTER_PRESETS = {"CENTER 1\n1310.00nm": 1310.00, "CENTER 2\n1550.00nm": 1550.00,
@@ -103,7 +125,30 @@ ACTIONS: dict[tuple[str, str], Action] = {
     ("PLS LIGHT", "LPF MODE"): Pulse("LPF"),
     ("PLS LIGHT", "EXT TRG\nMODE"): Pulse("EXT TRG"),
     # [SWEEP]
+    ("SWEEP", "SWEEP\nMKR L1-L2"): Flip(c.SWEEP_BETWEEN_MARKERS, "sweep_mkr"),
     ("SWEEP", "SWP INTVL"): Entry(c.SWEEP_INTERVAL, "Repeat sweep interval"),
+    # [MARKER]
+    ("MARKER", "MARKER"): Ask("set_marker", c.MARKER, "Moving marker", "marker"),
+    ("MARKER", "MARKER\n→CENTER"): Run(c.MARKER_TO_CENTER),
+    ("MARKER", "MARKER\n→REF LEVEL"): Run(c.MARKER_TO_REF),
+    ("MARKER", "LINE\nMARKER 1"): Ask("set_line_marker", c.LINE_MARKER_1, "Line marker 1", "line_L1", (1,)),
+    ("MARKER", "LINE\nMARKER 2"): Ask("set_line_marker", c.LINE_MARKER_2, "Line marker 2", "line_L2", (2,)),
+    ("MARKER", "LINE\nMARKER 3"): Ask("set_line_marker", c.LINE_MARKER_3, "Line marker 3", "line_L3", (3,), True),
+    ("MARKER", "LINE\nMARKER 4"): Ask("set_line_marker", c.LINE_MARKER_4, "Line marker 4", "line_L4", (4,), True),
+    ("MARKER", "MKR L1-L2\n→SPAN"): Run(c.LINE_MARKERS_TO_SPAN),
+    ("MARKER", "SEARCH\nL1-L2"): Flip(c.SEARCH_BETWEEN_MARKERS, "search_l1l2"),
+    ("MARKER", "LINE MKR\nCLEAR"): Do("clear_line_markers"),
+    ("MARKER", "MULTI-MKR\nDISPLAY"): Flip(c.MULTI_MARKER, "multi_marker"),
+    ("MARKER", "OFFSET\nSPACING"): Flip(c.MARKER_DIFFERENCE, "marker_diff"),
+    ("MARKER", "LVL DIGIT"): Digits(),
+    ("MARKER", "MKR AUTO\nUPDATE"): Flip(c.MARKER_AUTO_UPDATE, "marker_update"),
+    # The same marker keys are in two or three menus.
+    **{(menu, label): action for menu in ("MARKER", "PEAK SEARCH") for label, action in {
+        "SET\nMARKER 1&2": Do("set_marker_1_2"),
+        "SET MKR": Ask("set_fixed_marker", c.SET_FIXED_MARKER, "Set fixed marker", "free_marker"),
+        "CLR MKR": Ask("clear_fixed_marker", c.CLEAR_FIXED_MARKER, "Clear fixed marker", "first_marker"),
+    }.items()},
+    **{(menu, "ALL MKR\nCLEAR"): Do("clear_markers") for menu in ("MARKER", "PEAK SEARCH", "ANALYSIS")},
 }
 
 

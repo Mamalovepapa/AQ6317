@@ -434,7 +434,7 @@ def test_quick_state_is_short_and_full_state_is_complete(rig):
     assert {"center_nm", "span_nm", "ref_level_w", "sweep_state"} <= set(quick)
     full = rig.osa.read_state()
     assert {"resolution_nm", "average", "trace_mode", "key_values"} <= set(full)
-    assert full["key_values"] == {"sweep_interval": "MINIMUM", "zero_span_time": "MINIMUM"}
+    assert full["key_values"] == {"sweep_interval": "MINIMUM", "zero_span_time": "MINIMUM", "level_digit": "2"}
     state = InstrumentState()
     state.update(full)
     assert state.value_text("sweep_interval") == "MINIMUM"

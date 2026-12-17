@@ -27,7 +27,7 @@ TRACE_COLOURS = {"A": "#FFFF00", "B": "#FF4FD8", "C": "#00E676"}
 MARKER_COLOUR = "#FFFFFF"
 LINE_MARKER_COLOUR = "#B9BEE8"
 
-MARKER_ROWS = (("", "▽"), ("01", "▽01"), ("02", "▽02"), ("03", "▽03"))
+MARKER_ROWS = 4                # moving marker + three fixed markers
 SWEEP_BUTTONS = (("RPT", "REPEAT", "Repeat sweep"), ("SGL", "SINGLE", "Single sweep"),
                  ("STP", "STOP", "Stop sweep"))
 
@@ -102,17 +102,16 @@ class SpectrumDisplay(QFrame):
         g.setContentsMargins(6, 2, 6, 2)
         g.setHorizontalSpacing(8)
         g.setVerticalSpacing(0)
-        self.marker_labels: dict[str, QLabel] = {}
-        for r, (name, symbol) in enumerate(MARKER_ROWS):
-            g.addWidget(_label(f"{symbol:<3}:"), r, 0)
-            value = _label("", "screenValue")
-            g.addWidget(value, r, 1)
-            self.marker_labels[name] = value
-        g.addWidget(_label("▽-▽n:"), 0, 2)
-        self.lbl_marker_diff = _label("", "screenValue")
-        g.addWidget(self.lbl_marker_diff, 0, 3)
-        g.setColumnStretch(1, 3)
-        g.setColumnStretch(3, 2)
+        # One row per marker: name, value, difference.
+        self.marker_names = [_label() for _ in range(MARKER_ROWS)]
+        self.marker_labels = [_label("", "screenValue") for _ in range(MARKER_ROWS)]
+        self.marker_diffs = [_label("", "screenValue") for _ in range(MARKER_ROWS)]
+        self.marker_diffs[0].setObjectName("")           # row 0 holds the heading of the column
+        for r, row_labels in enumerate(zip(self.marker_names, self.marker_labels, self.marker_diffs)):
+            for column, lbl in enumerate(row_labels):
+                g.addWidget(lbl, r, column)
+        g.setColumnStretch(1, 1)
+        g.setColumnStretch(2, 1)
         row.addWidget(self.data_area, 1)
 
         self.trace_box = QFrame()
@@ -226,9 +225,15 @@ class SpectrumDisplay(QFrame):
         self.moving_marker = pg.ScatterPlotItem(
             size=11, symbol="t", pen=pg.mkPen(MARKER_COLOUR), brush=pg.mkBrush(None))
         item.addItem(self.moving_marker)
+        self.fixed_markers = pg.ScatterPlotItem(
+            size=9, symbol="t", pen=pg.mkPen(MARKER_COLOUR), brush=pg.mkBrush(MARKER_COLOUR))
+        item.addItem(self.fixed_markers)
+        self.fixed_marker_names: list[pg.TextItem] = []
         dash = pg.mkPen(LINE_MARKER_COLOUR, style=Qt.PenStyle.DashLine)
-        self.line_markers = {n: pg.InfiniteLine(angle=a, pen=dash, movable=False)
-                             for n, a in (("L1", 90), ("L2", 90), ("L3", 0), ("L4", 0))}
+        self.line_markers = {
+            n: pg.InfiniteLine(angle=a, pen=dash, movable=False, label="", labelOpts={
+                "position": p, "color": LINE_MARKER_COLOUR, "fill": (0, 0, 0, 200)})
+            for n, a, p in (("L1", 90, 0.95), ("L2", 90, 0.87), ("L3", 0, 0.85), ("L4", 0, 0.85))}
         for line in self.line_markers.values():
             line.hide()
             item.addItem(line)
@@ -311,10 +316,7 @@ class SpectrumDisplay(QFrame):
         self.axis_labels["div"].setText(f"{state.span_nm / HORIZONTAL_DIVISIONS:.2f}")
         self.axis_labels["stop"].setText(f"{x1:.2f}")
 
-        for name, lbl in self.marker_labels.items():
-            pos = state.markers.get(name)
-            lbl.setText(f"{pos[0]:.3f}nm  {pos[1]:.2f}dBm" if pos else "")
-        self.set_moving_marker(*(state.markers.get("") or (None, None)))
+        self._show_markers(state)
 
         active = state.options["active_trace"]
         for name, lbl in self.trace_rows.items():
@@ -350,11 +352,48 @@ class SpectrumDisplay(QFrame):
         for curve in self.curves.values():
             curve.setData([], [])
 
-    def set_moving_marker(self, wl: float | None, lvl: float | None = None) -> None:
-        if wl is None or lvl is None:
-            self.moving_marker.setData([], [])
-        else:
-            self.moving_marker.setData([wl], [float(self._y(lvl))])
+    def _show_markers(self, state: InstrumentState) -> None:
+        """Marker values in the data area, marker symbols and line markers in the graph."""
+        rows = state.marker_rows()
+        moving = state.markers.get("")
+        self.marker_names[0].setText("▽  :")
+        self.marker_labels[0].setText(state.marker_text(moving) if moving else "")
+        multi = state.options["multi_marker"] == "ON"
+        self.marker_diffs[0].setText(("▽n-▽:" if state.options["marker_diff"] == "OFFSET" else "SPACING:")
+                                     if multi else "")
+        for i in range(1, MARKER_ROWS):
+            name, value, diff = rows[i - 1] if i <= len(rows) else (f"{i:02d}", None, None)
+            show_name = value is not None or not rows
+            self.marker_names[i].setText(f"▽{name}:" if show_name else "")
+            self.marker_labels[i].setText(state.marker_text(value) if value else "")
+            self.marker_diffs[i].setText(state.difference_text(diff) if diff else "")
+
+        self.moving_marker.setData([moving[0]] if moving else [], [float(self._y(moving[1]))] if moving else [])
+        fixed = [(n, v[0], float(self._y(v[1]))) for n, v in state.markers.items() if n]
+        self.fixed_markers.setData([x for _n, x, _y in fixed], [y for _n, _x, y in fixed])
+        while len(self.fixed_marker_names) < len(fixed):
+            text = pg.TextItem("", color=MARKER_COLOUR, anchor=(0.5, 1.2))
+            self.plot.getPlotItem().addItem(text, ignoreBounds=True)
+            self.fixed_marker_names.append(text)
+        for i, text in enumerate(self.fixed_marker_names):
+            text.setVisible(i < len(fixed))
+            if i < len(fixed):
+                text.setText(fixed[i][0])
+                text.setPos(fixed[i][1], fixed[i][2])
+
+        lines = state.line_markers
+        for n, line in self.line_markers.items():
+            line.setVisible(n in lines)
+            if n not in lines:
+                continue
+            level = n in ("L3", "L4")
+            line.setValue(float(self._y(lines[n])) if level else lines[n])
+            label = f"{n} {lines[n]:.2f}dBm" if level else f"{n} {lines[n]:.3f}nm"
+            other = {"L2": "L1", "L4": "L3"}.get(n)
+            if other in lines:
+                diff = lines[n] - lines[other]
+                label += f"  {n}-{other} {diff:.2f}dB" if level else f"  {n}-{other} {diff:.3f}nm"
+            line.label.setFormat(label)
 
     # ------------------------------------------------------------------ events
     def resizeEvent(self, event) -> None:

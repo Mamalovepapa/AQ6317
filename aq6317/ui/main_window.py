@@ -333,6 +333,20 @@ class MainWindow(QMainWindow):
                 call("set_choice", cmd, name)
             case ka.Pulse(name=name):
                 call("set_pulse_mode", name)
+            case ka.Do(method=method):
+                call(method)
+            case ka.Ask(method=method, command=cmd, title=title, value_id=value_id, args=args, log_only=log_only):
+                if log_only and s.is_linear:
+                    self.log(f"{title} can be set in LOG scale only", error=True)
+                    return
+                value = value_entry.ask_number(self, title, cmd, self._number_in(value_id))
+                if value is not None:
+                    call(method, *args, value)
+            case ka.Digits():
+                name = value_entry.ask_choice(self, "Marker level digits", "Decimals", ["1", "2", "3"],
+                                              s.value_text("level_digit"))
+                if name is not None:
+                    call("set_marker_digits", int(name))
 
     def _edge_check(self, command: c.Number):
         """START and STOP must fit each other; the analyzer keeps the one that is not changed."""

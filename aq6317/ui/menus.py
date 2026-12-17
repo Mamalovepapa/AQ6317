@@ -55,10 +55,7 @@ def _toggle(label: str, value: str, states: tuple[str, ...] = ON_OFF, **kw) -> S
     return SoftKey(label, value=value, states=states, **kw)
 
 
-def _number_dialog(name: str) -> Menu:
-    return Menu(name, [[K("SET", back=True), K("CLEAR", back=True), K("CANCEL", back=True)]])
-
-
+# SET MKR / CLR MKR: the SET / CLEAR / CANCEL sub-level of the analyzer is the number pop-up here.
 # ---------------------------------------------------------------- sub-levels
 PULSE_MENU = Menu("PLS LIGHT", [[
     K("LPF MODE", active=("pulse_mode", "LPF")),
@@ -185,8 +182,7 @@ MENUS: dict[str, Menu] = {m.name: m for m in (
     # 5.1.8
     Menu("MARKER", [
         [_entry("MARKER"), _entry("MARKER\n→CENTER"), _entry("MARKER\n→REF LEVEL"),
-         K("SET\nMARKER 1&2"), _entry("SET MKR", sub=_number_dialog("SET MKR")),
-         _entry("CLR MKR", sub=_number_dialog("CLR MKR")), K("ALL MKR\nCLEAR")],
+         K("SET\nMARKER 1&2"), _entry("SET MKR"), _entry("CLR MKR"), K("ALL MKR\nCLEAR")],
         [_entry("LINE\nMARKER 1"), _entry("LINE\nMARKER 2"), _entry("LINE\nMARKER 3"),
          _entry("LINE\nMARKER 4"), _entry("MKR L1-L2\n→SPAN"),
          _toggle("SEARCH\nL1-L2", "search_l1l2"), K("LINE MKR\nCLEAR")],
@@ -201,8 +197,8 @@ MENUS: dict[str, Menu] = {m.name: m for m in (
         [_entry("PEAK\nSEARCH", active=("search_kind", "PEAK")),
          _entry("BOTTOM\nSEARCH", active=("search_kind", "BOTTOM")), _entry("NEXT\nSEARCH"),
          _entry("NEXT SRCH\nRIGHT"), _entry("NEXT SRCH\nLEFT"), K("SET\nMARKER 1&2"),
-         _entry("SET MKR", sub=_number_dialog("SET MKR"))],
-        [_entry("CLR MKR", sub=_number_dialog("CLR MKR")), K("ALL MKR\nCLEAR"),
+         _entry("SET MKR")],
+        [_entry("CLR MKR"), K("ALL MKR\nCLEAR"),
          _toggle("AUTO\nSEARCH", "auto_search"), None, None, None,
          _entry("MODE DIFF", "mode_diff")],
     ]),

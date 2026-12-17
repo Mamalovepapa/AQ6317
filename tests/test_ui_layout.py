@@ -241,9 +241,9 @@ def test_long_message_does_not_widen_the_window(window, qapp):
 
 
 def test_softkey_press_is_logged(window):
-    window.open_menu("MARKER")                  # not wired before step 5
+    window.open_menu("DISPLAY")                 # not wired yet
     window.softkeys.buttons[0].click()
-    assert "[MARKER] <MARKER> — not wired yet" in window.log_view.toPlainText()
+    assert "[DISPLAY] <NORMAL DISPLAY> — not wired yet" in window.log_view.toPlainText()
 
 
 # --------------------------------------------------------------------- general

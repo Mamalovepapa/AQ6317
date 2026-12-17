@@ -57,6 +57,20 @@ def parse_data(reply: str, command: str) -> np.ndarray:
     return values
 
 
+def parse_marker(reply: str, command: str) -> tuple[float, float]:
+    """`****.***,+***.**` (LOG) or `****.***,*.***E+**` (linear, W) -> nm, dBm."""
+    fields = reply.strip().split(",")
+    if len(fields) != 2:
+        raise InstrumentError(f"{command}: unexpected reply {reply[:40]!r}")
+    return parse_number(fields[0], command), parse_level(fields[1], command)
+
+
+def parse_level(text: str, command: str) -> float:
+    """One level in dBm. With an exponent it is in W (linear scale)."""
+    value = parse_number(text, command)
+    return float(watts_to_dbm(value)) if "E" in text.upper() else value
+
+
 def watts_to_dbm(watts: np.ndarray | float) -> np.ndarray:
     """Zero or negative power (possible in linear scale) becomes -210 dBm, the lowest level."""
     return np.maximum(10 * np.log10(np.maximum(np.asarray(watts, dtype=float), 1e-30) * 1e3), -210.0)
@@ -74,11 +88,13 @@ class AQ6317:
         self._timeout_ms = DATA_TIMEOUT_MS
         self._sweep_seen = False
         self._next_check = 0.0
+        self._forget_markers()
 
     # --------------------------------------------------------------- connection
     def connect(self, address: int, timeout_ms: int) -> str:
         """Open, identify, set the data format. Returns the model name."""
         self._unsupported.clear()
+        self._forget_markers()
         self._timeout_ms = timeout_ms
         self._t.open(address, timeout_ms)
         try:
@@ -170,6 +186,10 @@ class AQ6317:
         """Run a code without a value (PEAK to CENTER and so on). Only codes from commands.ACTIONS."""
         if code not in c.ACTIONS:
             raise ValueError(f"{code!r} is not an action code of commands.py")
+        if code in (c.MARKER_TO_CENTER, c.MARKER_TO_REF):
+            self._need_marker()
+        elif code == c.LINE_MARKERS_TO_SPAN:
+            self._need_lines()
         self._write(code)
 
     def set_pulse_mode(self, name: str) -> None:
@@ -182,7 +202,102 @@ class AQ6317:
         if actual != name:
             self._warn(f"Pulse mode: asked for {name}, the analyzer uses {actual or 'PEAK HOLD'}")
 
+    # ------------------------------------------------------------------- markers
+    # The manual does not say what `MKR?` answers when no marker is set (VERIFY in
+    # GPIB_COMMANDS.md). So the driver remembers what the PC has set and asks only for that.
+    def _forget_markers(self) -> None:
+        self._moving = False
+        self._fixed: dict[int, tuple[float, float]] = {}     # number -> (nm, dBm), last reply
+        self._lines: set[int] = set()
+        self._nm_sent = False
+        self._auto_update = False
+
+    def _need_marker(self) -> None:
+        if not self._moving:
+            raise InstrumentError("No moving marker. Press MARKER first")
+
+    def _need_lines(self) -> None:
+        if not {1, 2} <= self._lines:
+            raise InstrumentError("Set LINE MARKER 1 and LINE MARKER 2 first")
+
+    def _marker_unit_nm(self) -> None:
+        """Marker replies must be in nm, not THz. Sent once, before the first marker."""
+        if not self._nm_sent:
+            self._write(c.MARKER_UNIT.set("nm"))
+            self._nm_sent = True
+
+    def set_marker(self, nm: float) -> None:
+        """Moving marker. The analyzer puts it on a point of the active trace."""
+        text = c.MARKER.set(nm)
+        self._marker_unit_nm()
+        self._write(text)
+        self._moving = True
+
+    def set_fixed_marker(self, number: int) -> None:
+        """Put fixed marker 1 to 200 where the moving marker is."""
+        text = c.SET_FIXED_MARKER.set(number)
+        self._need_marker()
+        self._write(text)
+        n = int(number)
+        self._fixed[n] = self._read_marker(c.fixed_marker_query(n))
+
+    def set_marker_1_2(self) -> None:
+        """SET MARKER 1&2: number 1 if it is free, else number 2 (manual p. 5-33 (4))."""
+        self.set_fixed_marker(2 if 1 in self._fixed else 1)
+
+    def clear_fixed_marker(self, number: int) -> None:
+        text = c.CLEAR_FIXED_MARKER.set(number)
+        if int(number) not in self._fixed:       # the analyzer would clear the moving marker (p. 5-37)
+            raise InstrumentError(f"Marker {int(number)} is not set")
+        self._write(text)
+        del self._fixed[int(number)]
+
+    def clear_markers(self) -> None:
+        """Moving marker and all fixed markers."""
+        self._write(c.CLEAR_MARKERS)
+        self._moving = False
+        self._fixed.clear()
+
+    def set_line_marker(self, number: int, value: float) -> None:
+        """1, 2: wavelength in nm. 3, 4: level in dBm, LOG scale only."""
+        command = {1: c.LINE_MARKER_1, 2: c.LINE_MARKER_2, 3: c.LINE_MARKER_3, 4: c.LINE_MARKER_4}[number]
+        text = command.set(value)
+        if number >= 3 and self._number(c.LOG_SCALE.query) == 0:
+            raise InstrumentError(f"{command.label} can be set in LOG scale only")
+        self._marker_unit_nm()
+        self._write(text)
+        self._lines.add(number)
+
+    def clear_line_markers(self) -> None:
+        self._write(c.CLEAR_LINE_MARKERS)
+        self._lines.clear()
+
+    def set_marker_digits(self, digits: int) -> None:
+        """1 to 3 decimals for marker levels. 3 also needs 3 decimals in the data."""
+        self.set_number(c.MARKER_DIGITS, int(digits) - 1)
+        self._write(c.LEVEL_DECIMALS[3 if int(digits) == 3 else 2])
+
+    def _read_marker(self, query: str) -> tuple[float, float]:
+        return parse_marker(self._query(query), query)
+
+    def read_markers(self, all_fixed: bool = True) -> dict[str, Any]:
+        """Markers as fields of InstrumentState. A fixed marker changes only with MKR AUTO UPDATE."""
+        markers: dict[str, tuple[float, float]] = {}
+        if self._moving:
+            markers[""] = self._read_marker(c.MARKER_QUERY)
+        if all_fixed:
+            for n in self._fixed:
+                self._fixed[n] = self._read_marker(c.fixed_marker_query(n))
+        markers.update({f"{n:02d}": value for n, value in sorted(self._fixed.items())})
+        lines = {}
+        for n in sorted(self._lines):
+            query = {1: c.LINE_MARKER_1.query, 2: c.LINE_MARKER_2.query, **c.LINE_LEVEL_QUERIES}[n]
+            lines[f"L{n}"] = parse_level(self._query(query).strip(), query)
+        return {"markers": markers, "line_markers": lines}
+
     def set_toggle(self, command: c.Toggle, name: str) -> None:
+        if name == "ON" and command in (c.SWEEP_BETWEEN_MARKERS, c.SEARCH_BETWEEN_MARKERS):
+            self._need_lines()
         self._write(command.set(name))
         actual = int(self._number(command.query))
         if actual != command.names.index(name):
@@ -212,6 +327,7 @@ class AQ6317:
             state["scale_db_div"] = scale
         state["ref_level_w"] = self._ref_level_w()
         state["ref_level_dbm"] = round(float(watts_to_dbm(state["ref_level_w"])), 1)
+        state.update(self.read_markers(all_fixed=not quick or self._auto_update))
         if quick:
             return {**state, "options": options}
         state.update({
@@ -227,10 +343,15 @@ class AQ6317:
         for option, command in (("auto_center", c.AUTO_CENTER), ("auto_ref", c.AUTO_REF),
                                 ("x_unit", c.X_UNIT), ("level_unit", c.LEVEL_UNIT),
                                 ("resolution_correct", c.RESOLUTION_CORRECTION),
-                                ("meas_wl", c.WAVELENGTH_BASIS)):
+                                ("meas_wl", c.WAVELENGTH_BASIS),
+                                ("sweep_mkr", c.SWEEP_BETWEEN_MARKERS),
+                                ("search_l1l2", c.SEARCH_BETWEEN_MARKERS),
+                                ("multi_marker", c.MULTI_MARKER), ("marker_diff", c.MARKER_DIFFERENCE),
+                                ("marker_update", c.MARKER_AUTO_UPDATE)):
             value = self._optional(command.query)
             if value is not None:
                 options[option] = command.names[1 if value else 0]
+        self._auto_update = options.get("marker_update") == "ON"
         light = self._optional(c.LIGHT_MODE.query)
         if light is not None:
             options["light_mode"] = c.LIGHT_MODE.replies.get(light, "CW")
@@ -242,6 +363,9 @@ class AQ6317:
             seconds = self._optional(command.query)
             if seconds is not None:
                 key_values[name] = "MINIMUM" if seconds == 0 else f"{seconds}s"
+        digits = self._optional(c.MARKER_DIGITS.query)
+        if digits is not None:
+            key_values["level_digit"] = str(digits + 1)
         active = self._optional(c.ACTIVE_TRACE.query)
         if active is not None and 0 <= active < len(c.TRACES):
             options["active_trace"] = c.TRACES[active]

@@ -228,6 +228,14 @@ MULTI_MARKER = Toggle("MLTMKR")
 MARKER_DIFFERENCE = Toggle("MKROS", ("OFFSET", "SPACING"))
 MARKER_DIGITS = Number("FIG", 0, 2, label="Level digits")                # 0 = 1 digit
 MARKER_AUTO_UPDATE = Toggle("MKRUP")
+MARKER_UNIT = Toggle("MKUNT", ("nm", "THz"))
+LEVEL_DECIMALS = {2: "LDTDIG2", 3: "LDTDIG3"}                            # decimals of level and marker data
+
+
+def fixed_marker_query(number: int) -> str:
+    """`MKR?***`: wavelength and level of fixed marker 1 to 200."""
+    return f"{MARKER_QUERY}{int(SET_FIXED_MARKER.check(number))}"
+
 
 # ----------------------------------------------------------------- peak search
 PEAK_SEARCH, BOTTOM_SEARCH = "PKSR", "BTSR"
@@ -290,6 +298,7 @@ RECALL_TRACE = {t: Number(f"RCL{t}", 0, 31, label="Memory", has_query=False) for
 # Codes that run something and have no value: the driver's execute() accepts only these.
 ACTIONS = frozenset({
     PEAK_TO_CENTER, WIDTH_TO_SPAN, PEAK_TO_REF, LINEAR_SCALE, PULSE_LPF, PULSE_EXT_TRIGGER,
+    MARKER_TO_CENTER, MARKER_TO_REF, LINE_MARKERS_TO_SPAN,
 })
 
 

@@ -31,3 +31,22 @@ def window(qapp):
     qapp.processEvents()
     yield w
     w.close()
+
+
+@pytest.fixture
+def win(qapp, window, monkeypatch):
+    """Connected window; the dialogs answer with `win.answers` instead of waiting for a click."""
+    from helpers import wait_until
+
+    from aq6317.ui import value_entry
+
+    window.answers = {}
+    window.asked = []
+    for name in ("ask_number", "ask_linear_level", "ask_choice"):
+        def fake(*args, _name=name):
+            window.asked.append((_name, args[1:]))
+            return window.answers.get(_name)
+        monkeypatch.setattr(value_entry, name, fake)
+    window.actions_by_name["Connect"].trigger()
+    wait_until(qapp, lambda: window.is_connected and window.display.curves["A"].getData()[0] is not None)
+    return window

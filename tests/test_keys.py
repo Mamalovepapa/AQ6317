@@ -4,7 +4,7 @@ import re
 
 import numpy as np
 import pytest
-from helpers import wait_until
+from helpers import press, wait_until
 from PySide6.QtWidgets import QDialogButtonBox
 
 from aq6317.instrument import commands as c
@@ -12,7 +12,7 @@ from aq6317.ui import key_actions as ka
 from aq6317.ui import main_window, value_entry
 from aq6317.ui.menus import MENUS, PULSE_MENU, NOT_IN_VERSION, walk
 
-WIRED_MENUS = ("CENTER", "SPAN", "LEVEL", "SETUP")
+WIRED_MENUS = ("CENTER", "SPAN", "LEVEL", "SETUP", "MARKER")
 
 
 def all_keys(menu):
@@ -29,7 +29,7 @@ def test_every_wired_key_exists_and_is_enabled():
 
 def test_every_phase1_key_of_the_five_menus_is_wired_or_listed():
     """What is left for step 5 is named here, so nothing is forgotten silently."""
-    left = {("SWEEP", "SWEEP\nMKR L1-L2")}                       # needs line markers (step 5)
+    left: set[tuple[str, str]] = set()
     navigation = {"RETURN", "MORE"}
     for name in ("SWEEP", *WIRED_MENUS):
         for menu, key in all_keys(MENUS[name]):
@@ -101,32 +101,6 @@ def test_linear_level_dialog(qapp):
 
 
 # --------------------------------------------------------------------- window
-@pytest.fixture
-def win(qapp, window, monkeypatch):
-    """Connected window; the dialogs answer with `win.answers` instead of waiting for a click."""
-    window.answers = {}
-    window.asked = []
-    for name in ("ask_number", "ask_linear_level", "ask_choice"):
-        def fake(*args, _name=name):
-            window.asked.append((_name, args[1:]))
-            return window.answers.get(_name)
-        monkeypatch.setattr(value_entry, name, fake)
-    window.actions_by_name["Connect"].trigger()
-    wait_until(qapp, lambda: window.is_connected and window.display.curves["A"].getData()[0] is not None)
-    return window
-
-
-def press(win, menu, label):
-    win.open_menu(menu)
-    for _ in range(3):
-        for b in win.softkeys.buttons:
-            if b.property("key_label") == label:
-                b.click()
-                return
-        win.softkeys.more.click()
-    raise AssertionError(f"{label} not found in {menu}")
-
-
 def log_has(win, text):
     return text in win.log_view.toPlainText()
 

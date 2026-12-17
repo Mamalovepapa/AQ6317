@@ -9,8 +9,10 @@ format of the manual (Table 9-4) and copies the traps of the real unit:
 - input after 512 bytes is lost (BUFOVR).
 - codes for a function that is switched off (REFL in linear scale, REFLP.. in LOG scale) are
   ignored and set the WARN bit (manual p. 9-61 (1)).
-Not simulated yet (PLAN step 5): markers, searches, analysis, hold / average / calculated
-traces, split display, label, memory. Those codes set CMDERR here.
+- a marker that is not set gets no reply here (CMDERR): the manual does not say what the real
+  unit answers, so the driver must never ask.
+Not simulated yet (PLAN step 5): searches, analysis, hold / average / calculated traces, split
+display, label, memory. Those codes set CMDERR here.
 """
 
 from __future__ import annotations
@@ -33,7 +35,10 @@ _STORED = (                          # settings that only need to be kept and re
     c.CENTER, c.SPAN, c.ZERO_SPAN_TIME, c.AUTO_CENTER, c.AUTO_REF,
     c.LEVEL_UNIT, c.RESOLUTION, c.AVERAGE, c.SAMPLING, c.RESOLUTION_CORRECTION,
     c.WAVELENGTH_BASIS, c.SWEEP_INTERVAL, c.ACTIVE_TRACE, c.X_UNIT,
+    c.SWEEP_BETWEEN_MARKERS, c.SEARCH_BETWEEN_MARKERS, c.MULTI_MARKER, c.MARKER_DIFFERENCE,
+    c.MARKER_DIGITS, c.MARKER_AUTO_UPDATE, c.MARKER_UNIT,
 )
+_LINE_MARKERS = {1: c.LINE_MARKER_1, 2: c.LINE_MARKER_2, 3: c.LINE_MARKER_3, 4: c.LINE_MARKER_4}
 _LINEAR_REF_CODES = {code: unit_w for _name, unit_w, code in c.POWER_UNITS}
 
 
@@ -75,7 +80,8 @@ class Simulator:
         self._header = False
         self._values: dict[str, float] = {d.code: 0 for d in _STORED}
         self._values.update({c.CENTER.code: 1550.0, c.SPAN.code: 10.0, c.RESOLUTION.code: 0.05,
-                             c.AVERAGE.code: 1, c.SAMPLING.code: 1001})
+                             c.AVERAGE.code: 1, c.SAMPLING.code: 1001,
+                             c.MULTI_MARKER.code: 1, c.MARKER_DIGITS.code: 1})
         self._sensitivity = "NORM HOLD"
         self._light = "CW"
         self._pulse = 0                                    # PLMOD?: 0 LPF, 1 EXT TRG
@@ -84,6 +90,11 @@ class Simulator:
         self._log_scale = 10.0
         self._fixed = {"A": False, "B": True, "C": True}
         self._shown = {"A": True, "B": False, "C": False}
+
+        self._marker: float | None = None                  # moving marker, nm; it sits on the active trace
+        self._fixed_markers: dict[int, tuple[float, float]] = {}       # number -> (nm, dBm)
+        self._lines: dict[int, float] = {}                 # line marker 1, 2 in nm; 3, 4 in dBm
+        self._decimals = 2                                 # LDTDIG
 
         self._sweep = "STOP"
         self._t0 = 0.0                                     # start of the current sweep
@@ -133,7 +144,12 @@ class Simulator:
             c.WIDTH_TO_SPAN: self._width_to_span, c.LINEAR_SCALE: put("_linear", True),
             c.PULSE_LPF: lambda: self._set_pulse(0), c.PULSE_EXT_TRIGGER: lambda: self._set_pulse(1),
             c.CLEAR_GRAPH: self._clear,
+            c.MARKER_TO_CENTER: self._marker_to_center, c.MARKER_TO_REF: self._marker_to_ref,
+            c.CLEAR_MARKERS: self._clear_markers, c.CLEAR_LINE_MARKERS: lambda: self._lines.clear(),
+            c.LINE_MARKERS_TO_SPAN: self._lines_to_span,
         }
+        for decimals, code in c.LEVEL_DECIMALS.items():
+            actions[code] = put("_decimals", decimals)
         for name, code in c.SENSITIVITY.codes.items():
             actions[code] = put("_sensitivity", name)
         for name, code in c.LIGHT_MODE.codes.items():
@@ -165,6 +181,11 @@ class Simulator:
             c.STOP.query: lambda: f"{self._stop_wl:.2f}",
             c.SENSITIVITY.query: lambda: key_of(c.SENSITIVITY.replies, self._sensitivity),
             c.LIGHT_MODE.query: lambda: key_of(c.LIGHT_MODE.replies, self._light),
+            c.MARKER_QUERY: self._marker_reply,
+            c.LINE_MARKER_1.query: lambda: self._line_reply(1),
+            c.LINE_MARKER_2.query: lambda: self._line_reply(2),
+            c.LINE_LEVEL_QUERIES[3]: lambda: self._line_reply(3),
+            c.LINE_LEVEL_QUERIES[4]: lambda: self._line_reply(4),
         })
         for t in c.TRACES:
             queries[c.TRACE_MODE_QUERY[t]] = lambda t=t: str(int(self._fixed[t]))
@@ -175,11 +196,19 @@ class Simulator:
 
     def _execute(self, code: str) -> None:
         if code in self._queries:
-            self._reply = self._queries[code]() + "\r\n"
+            self._answer(self._queries[code]())
             return
         if code in self._actions:
             self._actions[code]()
             return
+        if code.startswith(c.MARKER_QUERY) and code[len(c.MARKER_QUERY):].isdigit():
+            self._answer(self._fixed_reply(int(code[len(c.MARKER_QUERY):])))
+            return
+        for n, d in _LINE_MARKERS.items():
+            if code.startswith(d.code):
+                if not self._set_line(n, d, code[len(d.code):]):
+                    self._set_bits(c.STB_CMDERR)
+                return
         m = re.fullmatch(r"([A-Z]+?)(-?\d+(?:\.\d+)?)", code)
         if m:
             name, value = m.group(1), float(m.group(2))
@@ -190,9 +219,101 @@ class Simulator:
             for d in _STORED:
                 if d.code == name and self._store(d, value):
                     return
+            if self._set_marker(name, value):
+                return
             if name in (c.START.code, c.STOP.code) and self._set_edge(name, value):
                 return
         self._set_bits(c.STB_CMDERR)         # wrong code, wrong value, or not simulated yet
+
+    def _answer(self, reply: str | None) -> None:
+        if reply is None:
+            self._set_bits(c.STB_CMDERR)
+        else:
+            self._reply = reply + "\r\n"
+
+    # --------------------------------------------------------------- markers
+    def _set_marker(self, name: str, value: float) -> bool:
+        """Codes with a number: moving marker, set and clear a fixed marker. False = not one of them."""
+        try:
+            if name == c.MARKER.code:
+                wl = self._trace(self._active)[0]
+                self._marker = float(wl[np.argmin(np.abs(wl - c.MARKER.check(value)))])
+            elif name == c.SET_FIXED_MARKER.code and self._marker is not None:
+                self._fixed_markers[int(c.SET_FIXED_MARKER.check(value))] = (self._marker, self._marker_level())
+            elif name == c.CLEAR_FIXED_MARKER.code:
+                if self._fixed_markers.pop(int(c.CLEAR_FIXED_MARKER.check(value)), None) is None:
+                    self._marker = None           # "if not provided, it clears the moving marker" (p. 5-37)
+            else:
+                return False
+        except c.RangeError:
+            return False
+        return True
+
+    def _set_line(self, n: int, d, text: str) -> bool:
+        if n in (3, 4) and self._linear:
+            self._set_bits(c.STB_WARN)            # the dBm code belongs to the LOG scale
+            return True
+        try:
+            self._lines[n] = d.check(float(text))
+        except ValueError:                        # also RangeError
+            return False
+        return True
+
+    @property
+    def _active(self) -> str:
+        return c.TRACES[int(self._values[c.ACTIVE_TRACE.code])]
+
+    def _level_at(self, nm: float) -> float:
+        wl, level = self._trace(self._active)
+        return float(level[np.argmin(np.abs(wl - nm))])
+
+    def _marker_level(self) -> float:
+        return self._level_at(self._marker)
+
+    def _level_text(self, dbm: float) -> str:
+        if self._linear:
+            return f"{10 ** (dbm / 10) / 1e3:.3E}"
+        return f"{dbm:+0{5 + self._decimals}.{self._decimals}f}"
+
+    def _marker_reply(self) -> str | None:
+        if self._marker is None:
+            return None
+        return f"{self._marker:08.3f},{self._level_text(self._in_unit(self._marker_level()))}"
+
+    def _fixed_reply(self, n: int) -> str | None:
+        if n not in self._fixed_markers:
+            return None
+        nm, dbm = self._fixed_markers[n]
+        return f"{nm:08.3f},{self._level_text(self._in_unit(dbm))}"
+
+    def _line_reply(self, n: int) -> str | None:
+        if n not in self._lines:
+            return None
+        return f"{self._lines[n]:08.3f}" if n in (1, 2) else self._level_text(self._lines[n])
+
+    def _marker_to_center(self) -> None:
+        if self._marker is None:
+            self._set_bits(c.STB_WARN)
+        else:
+            self._values[c.CENTER.code] = round(min(1750.0, max(600.0, self._marker)), 2)
+
+    def _marker_to_ref(self) -> None:
+        if self._marker is None:
+            self._set_bits(c.STB_WARN)
+        else:
+            self._set_ref(self._marker_level())
+
+    def _clear_markers(self) -> None:
+        self._marker = None
+        self._fixed_markers.clear()
+
+    def _lines_to_span(self) -> None:
+        try:
+            center, span = c.check_edges(*sorted((self._lines[1], self._lines[2])))
+        except (KeyError, c.RangeError):
+            self._set_bits(c.STB_WARN)
+            return
+        self._values[c.CENTER.code], self._values[c.SPAN.code] = center, span
 
     def _store(self, d, value: float) -> bool:
         if isinstance(d, c.Toggle):
@@ -242,13 +363,17 @@ class Simulator:
 
     def _level_data(self, t: str) -> str:
         """Level data as the analyzer sends it: dBm, or W in linear scale (p. 9-42)."""
-        level = self._trace(t)[1]
-        if self._values[c.LEVEL_UNIT.code]:            # dBm/nm: power in 1 nm instead of one RBW
-            level = level - 10 * np.log10(self._values[c.RESOLUTION.code])
+        level = self._in_unit(self._trace(t)[1])
         if not self._linear:
-            return self._data("DBM", "+07.2f", level)
+            return self._data("DBM", f"+0{5 + self._decimals}.{self._decimals}f", level)
         watts = 10 ** (level / 10) / 1e3
         return self._data("LNW", ".3E", watts)
+
+    def _in_unit(self, level):
+        """dBm/nm: power in 1 nm instead of one resolution width."""
+        if self._values[c.LEVEL_UNIT.code]:
+            return level - 10 * np.log10(self._values[c.RESOLUTION.code])
+        return level
 
     def _set_pulse(self, mode: int) -> None:
         if self._light == "PLS":
@@ -258,7 +383,7 @@ class Simulator:
 
     def _width_to_span(self) -> None:
         """Δλ → SPAN: spectral width search (RMS 20 dB, K = 6.00) sets center and span (p. 5-14)."""
-        wl, level = self._traces[c.TRACES[int(self._values[c.ACTIVE_TRACE.code])]]
+        wl, level = self._traces[self._active]
         power = 10 ** (level / 10)
         total = power.sum()
         if total <= 0 or len(wl) < 2:
@@ -309,7 +434,7 @@ class Simulator:
         wl = np.round(np.linspace(self._start_wl, self._stop_wl, points), 3)
         noise = self._rng.normal(0, 0.6 / np.sqrt(self._values[c.AVERAGE.code]), points)
         level = spectrum_dbm(self.spectrum, wl, resolution, FLOOR[self._sensitivity], noise)
-        return wl, np.round(level, 2)
+        return wl, np.round(level, 3)
 
     def _start(self, kind: str) -> None:
         self._sweep = kind
@@ -344,20 +469,32 @@ class Simulator:
     def _finish(self) -> None:
         for t in c.TRACES:
             if not self._fixed[t]:
-                self._traces[t] = self._pending
+                self._traces[t] = self._merged(t, *self._pending)
         self._pending = None
         self._set_bits(c.STB_DT_RDY)
+        if self._values[c.MARKER_AUTO_UPDATE.code]:
+            self._fixed_markers = {n: (nm, self._level_at(nm)) for n, (nm, _old) in self._fixed_markers.items()}
         if self._values[c.AUTO_CENTER.code]:
             self._peak_to_center()
         if self._values[c.AUTO_REF.code]:
             self._peak_to_ref()
+
+    def _merged(self, t: str, new_wl: np.ndarray, new_level: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """SWEEP MKR L1-L2: only the part between line markers 1 and 2 is measured again."""
+        if not self._values[c.SWEEP_BETWEEN_MARKERS.code] or not {1, 2} <= self._lines.keys():
+            return new_wl, new_level
+        wl, level = self._traces[t]
+        if not np.array_equal(wl, new_wl):
+            level = np.full(len(new_wl), -210.0)
+        low, high = sorted((self._lines[1], self._lines[2]))
+        return new_wl, np.where((new_wl >= low) & (new_wl <= high), new_level, level)
 
     def _trace(self, t: str) -> tuple[np.ndarray, np.ndarray]:
         """Trace memory. During a sweep the left part is already new, like on the screen."""
         wl, level = self._traces[t]
         if self._pending is None or self._fixed[t]:
             return wl, level
-        new_wl, new_level = self._pending
+        new_wl, new_level = self._merged(t, *self._pending)
         done = int(len(new_wl) * min(1.0, (self._clock() - self._t0) / self._duration()))
         if len(wl) != len(new_wl) or not np.array_equal(wl, new_wl):
             level = np.full(len(new_wl), -210.0)           # other axis: nothing old to show
@@ -365,7 +502,7 @@ class Simulator:
 
     # --------------------------------------------------------------- actions
     def _peak_of_active(self) -> tuple[float, float]:
-        wl, level = self._traces[c.TRACES[int(self._values[c.ACTIVE_TRACE.code])]]
+        wl, level = self._traces[self._active]
         i = int(np.argmax(level))
         return float(wl[i]), float(level[i])
 
@@ -373,12 +510,15 @@ class Simulator:
         self._values[c.CENTER.code] = round(min(1750.0, max(600.0, self._peak_of_active()[0])), 2)
 
     def _peak_to_ref(self) -> None:
-        peak = self._peak_of_active()[1]
+        self._set_ref(self._peak_of_active()[1])
+
+    def _set_ref(self, dbm: float) -> None:
+        """The nearest allowed reference level."""
         if self._linear:
-            watts = min(c.LINEAR_MAX_W, max(c.LINEAR_MIN_W, 10 ** (peak / 10) / 1e3))
+            watts = min(c.LINEAR_MAX_W, max(c.LINEAR_MIN_W, 10 ** (dbm / 10) / 1e3))
             self._ref_dbm = float(10 * np.log10(c.linear_level(watts).watts * 1e3))
         else:
-            self._ref_dbm = round(float(min(20.0, max(-90.0, peak))), 1)
+            self._ref_dbm = round(float(min(20.0, max(-90.0, dbm))), 1)
 
     def _auto(self) -> None:
         """AUTO finds the signal, chooses the settings and repeats."""
