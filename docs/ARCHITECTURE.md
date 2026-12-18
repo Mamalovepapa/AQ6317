@@ -38,6 +38,18 @@ marker, "01" to "200" = fixed. A marker that is missing in a new state has been 
 Peak, bottom and auto search run in the analyzer (`PKSR`, `BTSR`, `ATSR`), not on the PC; the driver
 then reads the marker back. The PEAK SEARCH function key also runs the search, like on the analyzer.
 
+## Analysis
+Spectral width runs in the analyzer: `SW0`..`SW4` choose the method and measure, `SWENV`/`SWTHR`/
+`SWRMS`/`SWPRM` set SPEC THR and measure. NOTCH has no such code, so SPEC THR sends `NCHTH`, then `SW4`.
+After the measuring code the driver asks the method's threshold first (the analyzer works in order,
+so the measurement is then done), then serial-polls: WARN or CMDERR means no result, and `ANA?` is
+not asked. A sweep end seen in that poll is kept for the sweep watcher. The driver asks `ANA?` only
+right after it ran an analysis (the manual does not say what it answers otherwise) and keeps the
+result (`AnalysisResult`) until a marker command, ALL MKR CLEAR or a new connection. While there is a
+result, the data area shows it instead of the markers, and two dotted lines mark λc ± Δλ/2.
+`read_state` reads `SW?` and only the settings of that method's PARAMETER menu.
+The simulator follows the algorithms of manual 5.4 (p. 5-179 ... 5-184) on the visible trace.
+
 ## Sweeps
 - SINGLE: poll the status byte every 0.2 s until DT RDY, then read the traces. Every 2 s
   `SWEEP?` is asked as a backup. There is no time limit: many averages can take long.
@@ -65,6 +77,8 @@ class Transport(Protocol):
 1. FBG reflection: center 1550.00 nm, FWHM 0.20 nm, peak −20 dBm, noise floor −65 dBm.
 2. DFB laser: 1550.12 nm, −5 dBm, side modes −40 dB (SMSR 35 dB).
 3. Broadband (LED/ASE) source.
+4. Notch filter: the broadband source through a 0.40 nm wide, 20 dB deep notch at 1550.00 nm
+   (for SPEC WD NOTCH).
 Add small random noise each sweep. Respect center/span/resolution/sampling points.
 
 ## State

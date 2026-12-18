@@ -42,3 +42,5 @@ Items 2–8 are covered by automatic tests (`tests/test_keys.py`, `tests/test_wo
 | R12 | SGL: log shows no "status byte did not report it" | status byte works with this adapter |
 | R13 | `BASL` unit and `PLMOD?` in PEAK HOLD (VERIFY in GPIB_COMMANDS.md) | answers noted, the two keys enabled |
 | R14 | `MKCL` then `MKR?`; `L3LN` unit; markers set on the analyzer (VERIFY in GPIB_COMMANDS.md) | answers noted |
+| R15 | SPEC WD each method on a laser or FBG: `SW1`, `THRTH?`, serial poll, `ANA?`; then a flat trace (no width) | widths as on the analyzer screen; with no width the WARN bit is set; note what `ANA?` answers then |
+| R16 | SPEC THR with NOTCH: `NCHTH3.0`, `SW4`, `ANA?` on a notch filter | notch width as on the screen (SW4 is the weakest mapping, see GPIB_COMMANDS.md) |

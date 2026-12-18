@@ -219,6 +219,13 @@ in µW). The BASE LVL key is greyed until this is tested: set REF to 10 µW, sen
 **VERIFY — PKHLD reply:** `PLMOD?` is printed as "2+hold time". Not clear if 100 ms gives `102`
 or `2100`. The PEAK HOLD MODE key is greyed until tested: send `PLS`, `PKHLD100`, `PLMOD?`.
 
+**Spectral width notes (step 5, part 3a):** the manual does not say what `ANA?` answers before any
+analysis or after a failed one, so the program asks it only right after a measurement that did not
+set WARN or CMDERR. The number-of-modes field is shown only for ENVELOPE, THRESH and PK RMS, as in
+the manual; what the analyzer sends there for RMS is not known (the simulator sends 0). `RMSTH`,
+`PRMTH`, `NCHTH` are read back with one decimal (`**.*`), so SPEC THR for these methods is rounded
+to 0.1 dB, although p. 5-48 says 0.01 dB steps. Check on hardware (TEST_CHECKLIST R15, R16).
+
 **VERIFY — SMSR execution:** Table 9-2 (9-16) gives no execute code on the "(SMSR)" row
 (only the talker column says "None"), and `SMSR*` is described as "sets the reference".
 The manual does not say whether `SMSR1` also performs the measurement. Test on hardware:

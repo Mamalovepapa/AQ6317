@@ -96,6 +96,7 @@ Screenshots: `docs/screenshots/step4_*.png`.
 
 ## Step 5 — Markers, peak search, analysis, trace, display, memory (Jan 4–6)
 Parts, one commit or more each: 1 markers (done), 2 peak search (done), 3 analysis, 4 trace, 5 display, 6 memory.
+Part 3 is split: 3a spectral width (SPEC WD, SPEC THR, PARAMETER; done), 3b ANALYSIS1 and AUTO ANALYSIS.
 Part 1 also finished SWEEP MKR L1-L2. LINE MARKER 3 and 4 work in LOG scale only (VERIFY).
 Prompt:
 > Wire MARKER, PEAK SEARCH, ANALYSIS, TRACE, DISPLAY, MEMORY, LOCAL per the
