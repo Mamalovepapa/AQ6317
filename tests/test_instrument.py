@@ -295,7 +295,7 @@ def test_spectra(spectrum, peak_nm, peak_dbm):
     if spectrum != "Broadband":
         assert t.wavelength[i] == pytest.approx(peak_nm, abs=0.011)
         assert np.median(t.level) == pytest.approx(-65, abs=0.5)
-    assert set(SPECTRA) == {"FBG", "DFB laser", "Broadband"}
+    assert set(SPECTRA) == {"FBG", "DFB laser", "Broadband", "Notch filter"}
 
 
 def test_fbg_width_is_about_0_2_nm(rig):
@@ -434,7 +434,9 @@ def test_quick_state_is_short_and_full_state_is_complete(rig):
     assert {"center_nm", "span_nm", "ref_level_w", "sweep_state"} <= set(quick)
     full = rig.osa.read_state()
     assert {"resolution_nm", "average", "trace_mode", "key_values"} <= set(full)
-    assert full["key_values"] == {"sweep_interval": "MINIMUM", "zero_span_time": "MINIMUM", "level_digit": "2", "mode_diff": "3.00dB"}
+    assert full["key_values"] == {"sweep_interval": "MINIMUM", "zero_span_time": "MINIMUM", "level_digit": "2",
+                                  "mode_diff": "3.00dB", "spec_width_method": "ENVELOPE", "spec_threshold": "3.00dB",
+                                  "env_th1": "3.00dB", "env_th2": "10.00dB", "env_k": "1.00"}
     state = InstrumentState()
     state.update(full)
     assert state.value_text("sweep_interval") == "MINIMUM"

@@ -63,12 +63,13 @@ PULSE_MENU = Menu("PLS LIGHT", [[
     K("EXT TRG\nMODE", active=("pulse_mode", "EXT TRG")), RETURN]])
 
 PARAMETER_MENUS: dict[str, Menu] = {
-    "ENVELOPE": Menu("ENVELOPE", [[_entry("ENV TH1"), _entry("ENV TH2"), _entry("ENV K"), RETURN]]),
-    "THRESH": Menu("THRESH", [[_entry("THRESH TH"), _entry("THRESH K"),
+    "ENVELOPE": Menu("ENVELOPE", [[_entry("ENV TH1", "env_th1"), _entry("ENV TH2", "env_th2"),
+                                   _entry("ENV K", "env_k"), RETURN]]),
+    "THRESH": Menu("THRESH", [[_entry("THRESH TH", "thr_th"), _entry("THRESH K", "thr_k"),
                                _toggle("MODE FIT", "mode_fit"), RETURN]]),
-    "RMS": Menu("RMS", [[_entry("RMS TH"), _entry("RMS K"), RETURN]]),
-    "PEAK RMS": Menu("PEAK RMS", [[_entry("PK RMS TH"), _entry("PK RMS K"), RETURN]]),
-    "NOTCH": Menu("NOTCH", [[_entry("NOTCH TH"),
+    "RMS": Menu("RMS", [[_entry("RMS TH", "rms_th"), _entry("RMS K", "rms_k"), RETURN]]),
+    "PEAK RMS": Menu("PEAK RMS", [[_entry("PK RMS TH", "prm_th"), _entry("PK RMS K", "prm_k"), RETURN]]),
+    "NOTCH": Menu("NOTCH", [[_entry("NOTCH TH", "notch_th"),
                              _toggle("PEAK\nBOTTOM", "notch_side", ("PEAK", "BOTTOM")), RETURN]]),
     "SMSR": Menu("SMSR", [[_toggle("SMSR MODE", "smsr_mode", ("1", "2")),
                            _entry("SMSR MASK"), RETURN]]),

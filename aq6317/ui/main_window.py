@@ -272,6 +272,9 @@ class MainWindow(QMainWindow):
             if name == "PEAK SEARCH" and self.is_connected:     # the key also runs the search (p. 5-38)
                 bottom = self.state.value_text("search_kind") == "BOTTOM"
                 self.worker.call("execute", c.BOTTOM_SEARCH if bottom else c.PEAK_SEARCH)
+            if name == "ANALYSIS" and self.is_connected:        # it also runs the selected analysis (p. 5-42)
+                if self.state.value_text("analysis_kind") == "SPEC WD":
+                    self.worker.call("measure_width", self.state.value_text("spec_width_method"))
         elif name == "LOCAL":
             if self._check_connected():
                 self.worker.go_to_local()
@@ -350,6 +353,17 @@ class MainWindow(QMainWindow):
                                               s.value_text("level_digit"))
                 if name is not None:
                     call("set_marker_digits", int(name))
+            case ka.Method():
+                name = value_entry.ask_choice(self, "Spectral width", "Method", list(c.WIDTH_METHODS),
+                                              s.value_text("spec_width_method"))
+                if name is not None:
+                    call("measure_width", name)
+            case ka.Threshold():
+                method = s.value_text("spec_width_method")
+                value = value_entry.ask_number(self, f"Spectral width threshold ({method})",
+                                               c.WIDTH_THRESHOLDS[method][1], self._number_in("spec_threshold"))
+                if value is not None:
+                    call("set_spec_threshold", value)
 
     def _edge_check(self, command: c.Number):
         """START and STOP must fit each other; the analyzer keeps the one that is not changed."""

@@ -10,9 +10,9 @@ from PySide6.QtWidgets import QDialogButtonBox
 from aq6317.instrument import commands as c
 from aq6317.ui import key_actions as ka
 from aq6317.ui import main_window, value_entry
-from aq6317.ui.menus import MENUS, PULSE_MENU, NOT_IN_VERSION, walk
+from aq6317.ui.menus import MENUS, NOT_IN_VERSION, PARAMETER_MENUS, PULSE_MENU, walk
 
-WIRED_MENUS = ("CENTER", "SPAN", "LEVEL", "SETUP", "MARKER", "PEAK SEARCH")
+WIRED_MENUS = ("CENTER", "SPAN", "LEVEL", "SETUP", "MARKER", "PEAK SEARCH", "ANALYSIS")
 
 
 def all_keys(menu):
@@ -21,7 +21,8 @@ def all_keys(menu):
 
 # ------------------------------------------------------------------- the table
 def test_every_wired_key_exists_and_is_enabled():
-    keys = {(m, k.label): k for name in MENUS for m, k in all_keys(MENUS[name])}
+    menus = [*MENUS.values(), *PARAMETER_MENUS.values()]          # ANALYSIS shows one PARAMETER menu at a time
+    keys = {(m, k.label): k for menu in menus for m, k in all_keys(menu)}
     for (menu, label), action in ka.ACTIONS.items():
         assert (menu, label) in keys, (menu, label)
         assert keys[(menu, label)].phase1, (menu, label)
@@ -29,8 +30,8 @@ def test_every_wired_key_exists_and_is_enabled():
 
 def test_every_phase1_key_of_the_five_menus_is_wired_or_listed():
     """What is left for step 5 is named here, so nothing is forgotten silently."""
-    left: set[tuple[str, str]] = set()
-    navigation = {"RETURN", "MORE"}
+    left = {("ANALYSIS", "ANALYSIS1"), ("ANALYSIS", "AUTO\nANALYSIS")}          # step 5, part 3b
+    navigation = {"RETURN", "MORE", "PARAMETER"}
     for name in ("SWEEP", *WIRED_MENUS):
         for menu, key in all_keys(MENUS[name]):
             if not key.phase1 or key.label in navigation:
@@ -38,6 +39,10 @@ def test_every_phase1_key_of_the_five_menus_is_wired_or_listed():
             wired = (menu, key.label) in ka.ACTIONS or (menu == "SWEEP" and key.label in
                                                           ("AUTO", "REPEAT", "SINGLE", "STOP"))
             assert wired or (menu, key.label) in left, (menu, key.label)
+    for menu in PARAMETER_MENUS.values():
+        for name, key in all_keys(menu):
+            if key.phase1 and not key.back and name not in ("SMSR", "POWER"):     # SMSR, POWER: part 3b
+                assert (name, key.label) in ka.ACTIONS, (name, key.label)
     pulse = [k.label for k in PULSE_MENU.pages[0] if not k.phase1]
     assert pulse == ["PEAK HOLD\nMODE"]                          # reply of PLMOD? is not clear (VERIFY)
 

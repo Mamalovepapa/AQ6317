@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any, Callable, NamedTuple
 
 import numpy as np
 
@@ -22,6 +22,20 @@ SWEEP_CHECK_SECONDS = 2.0           # how often SWEEP? backs up the status byte
 
 class InstrumentError(Exception):
     """The analyzer answered something unexpected or refused a command."""
+
+
+class AnalysisResult(NamedTuple):
+    """The last analysis run from the PC, as `ANA?` gave it."""
+    kind: str                        # "ENVELOPE", "THRESH", "RMS", "PEAK RMS", "NOTCH"
+    threshold: float                 # dB: TH of the method (envelope: TH1)
+    values: tuple[float, ...]        # width: mean nm, width nm, modes; notch: center nm, width nm
+
+
+# Soft-key value ids (model/state.py) of the PARAMETER settings.
+PARAMETER_IDS = {c.ENVELOPE_TH1: "env_th1", c.ENVELOPE_TH2: "env_th2", c.ENVELOPE_K: "env_k",
+                 c.THRESHOLD_TH: "thr_th", c.THRESHOLD_K: "thr_k", c.MODE_FIT: "mode_fit",
+                 c.RMS_TH: "rms_th", c.RMS_K: "rms_k", c.PEAK_RMS_TH: "prm_th", c.PEAK_RMS_K: "prm_k",
+                 c.NOTCH_TH: "notch_th", c.NOTCH_SIDE: "notch_side"}
 
 
 @dataclass(frozen=True)
@@ -71,6 +85,14 @@ def parse_level(text: str, command: str) -> float:
     return float(watts_to_dbm(value)) if "E" in text.upper() else value
 
 
+def parse_fields(reply: str, count: int, command: str) -> tuple[float, ...]:
+    """A reply of exactly `count` numbers separated by commas (`ANA?`)."""
+    fields = reply.strip().split(",")
+    if len(fields) != count:
+        raise InstrumentError(f"{command}: expected {count} values, got {reply.strip()[:60]!r}")
+    return tuple(parse_number(f, command) for f in fields)
+
+
 def watts_to_dbm(watts: np.ndarray | float) -> np.ndarray:
     """Zero or negative power (possible in linear scale) becomes -210 dBm, the lowest level."""
     return np.maximum(10 * np.log10(np.maximum(np.asarray(watts, dtype=float), 1e-30) * 1e3), -210.0)
@@ -88,12 +110,14 @@ class AQ6317:
         self._timeout_ms = DATA_TIMEOUT_MS
         self._sweep_seen = False
         self._next_check = 0.0
+        self._held = 0                   # status bits read early, still to be reported by poll()
         self._forget_markers()
 
     # --------------------------------------------------------------- connection
     def connect(self, address: int, timeout_ms: int) -> str:
         """Open, identify, set the data format. Returns the model name."""
         self._unsupported.clear()
+        self._held = 0
         self._forget_markers()
         self._timeout_ms = timeout_ms
         self._t.open(address, timeout_ms)
@@ -196,6 +220,8 @@ class AQ6317:
         self._write(code)
         if search:                                   # these put the moving marker on the trace
             self._moving = True
+        if code in (c.PEAK_SEARCH, c.BOTTOM_SEARCH, c.NEXT_SEARCH, c.NEXT_RIGHT, c.NEXT_LEFT):
+            self._analysis = None                    # the data area shows the marker again
 
     def set_pulse_mode(self, name: str) -> None:
         """LPF or EXT TRG. Only valid in pulse light measurement."""
@@ -217,12 +243,14 @@ class AQ6317:
         self._nm_sent = False
         self._auto_update = False
         self._auto_search = False
+        self._analysis: AnalysisResult | None = None
 
     def _sweep_done(self) -> None:
         """AUTO SEARCH: the analyzer has set the moving marker itself at the end of the sweep."""
         if self._auto_search:
             self._marker_unit_nm()
             self._moving = True
+            self._analysis = None
 
     def _need_marker(self) -> None:
         if not self._moving:
@@ -244,6 +272,7 @@ class AQ6317:
         self._marker_unit_nm()
         self._write(text)
         self._moving = True
+        self._analysis = None
 
     def set_fixed_marker(self, number: int) -> None:
         """Put fixed marker 1 to 200 where the moving marker is."""
@@ -269,6 +298,7 @@ class AQ6317:
         self._write(c.CLEAR_MARKERS)
         self._moving = False
         self._fixed.clear()
+        self._analysis = None
 
     def set_line_marker(self, number: int, value: float) -> None:
         """1, 2: wavelength in nm. 3, 4: level in dBm, LOG scale only."""
@@ -319,6 +349,75 @@ class AQ6317:
             lines[f"L{n}"] = parse_level(self._query(query).strip(), query)
         return {"markers": markers, "line_markers": lines}
 
+    # ------------------------------------------------------------------ analysis
+    def measure_width(self, method: str) -> AnalysisResult:
+        """SPEC WD: choose the method (ENVELOPE ... NOTCH); the analyzer measures at once."""
+        if method not in c.WIDTH_METHODS:
+            raise c.RangeError(f"spectral width method {method!r} is not one of {', '.join(c.WIDTH_METHODS)}")
+        return self._run_width(method, c.SPECTRAL_WIDTH.set(c.WIDTH_METHODS.index(method)))
+
+    def set_spec_threshold(self, value: float) -> AnalysisResult:
+        """SPEC THR: the threshold of the selected method, then measure (p. 5-48)."""
+        method = self.width_method()
+        code, setting = c.WIDTH_THRESHOLDS[method]
+        wanted = setting.check(value)                # raises RangeError before sending
+        if code is None:                             # NOTCH: no code that sets and measures
+            self.set_number(c.NOTCH_TH, wanted)
+            result = self._run_width(method, c.SPECTRAL_WIDTH.set(c.WIDTH_METHODS.index(method)))
+        else:
+            result = self._run_width(method, code.set(wanted))
+            if abs(result.threshold - wanted) > 0.5 * 10 ** -setting.decimals + 1e-9:
+                self._warn(f"SPEC THR: asked for {wanted:g}, the analyzer uses {result.threshold:g} dB")
+        return result
+
+    def width_method(self) -> str:
+        reply = int(self._number(c.SPECTRAL_WIDTH.query))
+        if not 0 <= reply < len(c.WIDTH_METHODS):
+            raise InstrumentError(f"{c.SPECTRAL_WIDTH.query}: unexpected reply {reply}")
+        return c.WIDTH_METHODS[reply]
+
+    def _run_width(self, method: str, text: str) -> AnalysisResult:
+        """Send the code that measures, then read the result.
+
+        The threshold query comes first: the analyzer works through its input in order, so after
+        that reply the measurement is done and a WARN bit (nothing to measure) is already set."""
+        self._analysis = None
+        self._marker_unit_nm()                       # ANA? gives THz when the marker is in THz
+        self._write(text)
+        threshold = self._number(c.WIDTH_THRESHOLDS[method][1].query)
+        stb = self.poll()
+        self._held |= stb & c.STB_DT_RDY             # a sweep end belongs to the sweep watcher
+        if stb & (c.STB_WARN | c.STB_CMDERR):
+            raise InstrumentError(f"SPEC WD {method}: no result. The trace has no width at this threshold")
+        values = parse_fields(self._query(c.ANALYSIS_QUERY), 2 if method == "NOTCH" else 3, c.ANALYSIS_QUERY)
+        self._analysis = AnalysisResult(method, threshold, values)
+        return self._analysis
+
+    def _read_width_settings(self, key_values: dict[str, str], options: dict[str, str]) -> None:
+        """The method and the settings of its PARAMETER menu (only that one: fewer queries)."""
+        reply = self._optional(c.SPECTRAL_WIDTH.query)
+        if reply is None or not 0 <= reply < len(c.WIDTH_METHODS):
+            return
+        method = c.WIDTH_METHODS[reply]
+        key_values["spec_width_method"] = method
+        for d in c.WIDTH_PARAMETERS[method]:
+            if isinstance(d, c.Toggle):
+                value = self._optional(d.query)
+                if value is not None:
+                    options[PARAMETER_IDS[d]] = d.names[1 if value else 0]
+                continue
+            if d.query in self._unsupported:
+                continue
+            try:
+                number = self._number(d.query)
+            except TransportTimeout:
+                self._unsupported.add(d.query)
+                self._warn(f"{d.query}: no reply, not supported by this analyzer")
+                continue
+            key_values[PARAMETER_IDS[d]] = f"{number:.{d.decimals}f}{d.unit}"
+            if d is c.WIDTH_THRESHOLDS[method][1]:
+                key_values["spec_threshold"] = key_values[PARAMETER_IDS[d]]
+
     def set_toggle(self, command: c.Toggle, name: str) -> None:
         if name == "ON" and command in (c.SWEEP_BETWEEN_MARKERS, c.SEARCH_BETWEEN_MARKERS):
             self._need_lines()
@@ -352,6 +451,7 @@ class AQ6317:
         state["ref_level_w"] = self._ref_level_w()
         state["ref_level_dbm"] = round(float(watts_to_dbm(state["ref_level_w"])), 1)
         state.update(self.read_markers(all_fixed=not quick or self._auto_update))
+        state["analysis"] = self._analysis
         if quick:
             return {**state, "options": options}
         state.update({
@@ -396,6 +496,7 @@ class AQ6317:
         if digits is not None:
             key_values["level_digit"] = str(digits + 1)
         key_values["mode_diff"] = f"{self._number(c.MODE_DIFFERENCE.query):.2f}dB"
+        self._read_width_settings(key_values, options)
         active = self._optional(c.ACTIVE_TRACE.query)
         if active is not None and 0 <= active < len(c.TRACES):
             options["active_trace"] = c.TRACES[active]
@@ -444,7 +545,8 @@ class AQ6317:
 
     def poll(self) -> int:
         """Serial poll. This also clears the byte, so errors are reported here."""
-        stb = self._t.read_stb()
+        stb = self._t.read_stb() | self._held
+        self._held = 0
         if stb & c.STB_DT_RDY:
             self._sweep_done()
         if stb & c.STB_CMDERR:

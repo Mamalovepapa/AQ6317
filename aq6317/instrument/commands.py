@@ -252,18 +252,27 @@ WIDTH_ENVELOPE = Number("SWENV", 0.01, 50, 2, "dB", has_query=False)
 WIDTH_THRESHOLD = Number("SWTHR", 0.01, 50, 2, "dB", has_query=False)
 WIDTH_RMS = Number("SWRMS", 0.01, 50, 2, "dB", has_query=False)
 WIDTH_PEAK_RMS = Number("SWPRM", 0.01, 50, 2, "dB", has_query=False)
-ENVELOPE_TH1 = Number("ENVT1", 0.01, 50, 2, "dB")
-ENVELOPE_TH2 = Number("ENVT2", 0.01, 50, 2, "dB")
-ENVELOPE_K = Number("ENVK", 1, 10, 2)
-THRESHOLD_TH = Number("THRTH", 0.01, 50, 2, "dB")
-THRESHOLD_K = Number("THRK", 1, 10, 2)
-MODE_FIT = Toggle("MODFT")
-RMS_TH = Number("RMSTH", 0.01, 50, 1, "dB")
-RMS_K = Number("RMSK", 1, 10, 2)
-PEAK_RMS_TH = Number("PRMTH", 0.01, 50, 1, "dB")
-PEAK_RMS_K = Number("PRMK", 1, 10, 2)
-NOTCH_TH = Number("NCHTH", 0.01, 50, 1, "dB")
+ENVELOPE_TH1 = Number("ENVT1", 0.01, 50, 2, "dB", label="ENV TH1")
+ENVELOPE_TH2 = Number("ENVT2", 0.01, 50, 2, "dB", label="ENV TH2")
+ENVELOPE_K = Number("ENVK", 1, 10, 2, label="ENV K")
+THRESHOLD_TH = Number("THRTH", 0.01, 50, 2, "dB", label="THRESH TH")
+THRESHOLD_K = Number("THRK", 1, 10, 2, label="THRESH K")
+MODE_FIT = Toggle("MODFT")                                               # 1 = edges on the mode peaks
+RMS_TH = Number("RMSTH", 0.01, 50, 1, "dB", label="RMS TH")
+RMS_K = Number("RMSK", 1, 10, 2, label="RMS K")
+PEAK_RMS_TH = Number("PRMTH", 0.01, 50, 1, "dB", label="PK RMS TH")
+PEAK_RMS_K = Number("PRMK", 1, 10, 2, label="PK RMS K")
+NOTCH_TH = Number("NCHTH", 0.01, 50, 1, "dB", label="NOTCH TH")
 NOTCH_SIDE = Toggle("NCHMOD", ("PEAK", "BOTTOM"))
+# SPEC THR is the TH (envelope: TH1) of the selected method (p. 5-48): method -> (code that sets it
+# and measures, the setting it changes). NOTCH has no such code: NCHTH, then SW4.
+WIDTH_THRESHOLDS = {"ENVELOPE": (WIDTH_ENVELOPE, ENVELOPE_TH1), "THRESH": (WIDTH_THRESHOLD, THRESHOLD_TH),
+                    "RMS": (WIDTH_RMS, RMS_TH), "PEAK RMS": (WIDTH_PEAK_RMS, PEAK_RMS_TH),
+                    "NOTCH": (None, NOTCH_TH)}
+# The settings of each method's PARAMETER menu (p. 5-49 ... 5-52).
+WIDTH_PARAMETERS = {"ENVELOPE": (ENVELOPE_TH1, ENVELOPE_TH2, ENVELOPE_K),
+                    "THRESH": (THRESHOLD_TH, THRESHOLD_K, MODE_FIT), "RMS": (RMS_TH, RMS_K),
+                    "PEAK RMS": (PEAK_RMS_TH, PEAK_RMS_K), "NOTCH": (NOTCH_TH, NOTCH_SIDE)}
 SMSR_MASK = Number("SSMSK", 0, 99.99, 2, "nm")
 POWER, FP_LD, DFB_LD, LED = "PWR", "FPAN", "DFBAN", "LEDAN"
 POWER_OFFSET = Number("POFS", -10, 10, 2, "dB")
@@ -342,8 +351,9 @@ def definitions() -> list[object]:
         else:
             yield v
 
-    skip = {"SWEEP_STATES", "LINEAR_UNITS", "POWER_UNITS", "PULSE_REPLIES", "SEARCH_KINDS", "ACTIONS", "LINEAR_MIN_W",
-            "LINEAR_MAX_W", "STB_DT_RDY", "STB_DONE", "STB_WARN", "STB_CMDERR", "STB_BUFOVR", "STB_RQS"}
+    skip = {"SWEEP_STATES", "LINEAR_UNITS", "POWER_UNITS", "PULSE_REPLIES", "SEARCH_KINDS", "ACTIONS",
+            "WIDTH_THRESHOLDS", "WIDTH_PARAMETERS", "LINEAR_MIN_W", "LINEAR_MAX_W",
+            "STB_DT_RDY", "STB_DONE", "STB_WARN", "STB_CMDERR", "STB_BUFOVR", "STB_RQS"}
     found = []
     for name, value in globals().items():
         if name.isupper() and name not in skip and isinstance(value, (str, dict, Number, Toggle, Choice)):

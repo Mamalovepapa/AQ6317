@@ -26,6 +26,7 @@ VALUE_TEXT = "#FFE94A"
 TRACE_COLOURS = {"A": "#FFFF00", "B": "#FF4FD8", "C": "#00E676"}
 MARKER_COLOUR = "#FFFFFF"
 LINE_MARKER_COLOUR = "#B9BEE8"
+WIDTH_MARKER_COLOUR = "#7FE0E0"      # the two edges of a measured width: λc ± Δλ/2
 
 MARKER_ROWS = 4                # moving marker + three fixed markers
 SWEEP_BUTTONS = (("RPT", "REPEAT", "Repeat sweep"), ("SGL", "SINGLE", "Single sweep"),
@@ -237,6 +238,11 @@ class SpectrumDisplay(QFrame):
         for line in self.line_markers.values():
             line.hide()
             item.addItem(line)
+        dots = pg.mkPen(WIDTH_MARKER_COLOUR, style=Qt.PenStyle.DotLine, width=1.3)
+        self.width_markers = [pg.InfiniteLine(angle=90, pen=dots, movable=False) for _ in range(2)]
+        for line in self.width_markers:
+            line.hide()
+            item.addItem(line, ignoreBounds=True)
 
         axis = QHBoxLayout()
         axis.setSpacing(4)
@@ -359,17 +365,21 @@ class SpectrumDisplay(QFrame):
         """Marker values in the data area, marker symbols and line markers in the graph."""
         rows = state.marker_rows()
         moving = state.markers.get("")
-        self.marker_names[0].setText("▽  :")
-        self.marker_labels[0].setText(state.marker_text(moving) if moving else "")
-        multi = state.options["multi_marker"] == "ON"
-        self.marker_diffs[0].setText(("▽n-▽:" if state.options["marker_diff"] == "OFFSET" else "SPACING:")
-                                     if multi else "")
-        for i in range(1, MARKER_ROWS):
-            name, value, diff = rows[i - 1] if i <= len(rows) else (f"{i:02d}", None, None)
-            show_name = value is not None or not rows
-            self.marker_names[i].setText(f"▽{name}:" if show_name else "")
-            self.marker_labels[i].setText(state.marker_text(value) if value else "")
-            self.marker_diffs[i].setText(state.difference_text(diff) if diff else "")
+        result = state.analysis_rows()
+        if result:                           # the analyzer shows the result instead of the markers
+            for i in range(MARKER_ROWS):
+                name, value = result[i] if i < len(result) else ("", "")
+                self.marker_names[i].setText(name)
+                self.marker_labels[i].setText(value)
+                self.marker_diffs[i].setText("")
+        else:
+            self._show_marker_rows(state, rows, moving)
+        if state.analysis is not None:
+            center, width = state.analysis.values[:2]
+            for line, x in zip(self.width_markers, (center - width / 2, center + width / 2)):
+                line.setValue(x)
+        for line in self.width_markers:
+            line.setVisible(state.analysis is not None)
 
         def height(dbm: float) -> float:
             """A marker above or below the screen is drawn at the edge; its value stays right (p. 5-39)."""
@@ -405,6 +415,19 @@ class SpectrumDisplay(QFrame):
                 diff = lines[n] - lines[other]
                 label += f"  {n}-{other} {diff:.2f}dB" if level else f"  {n}-{other} {diff:.3f}nm"
             line.label.setFormat(label)
+
+    def _show_marker_rows(self, state: InstrumentState, rows, moving) -> None:
+        self.marker_names[0].setText("▽  :")
+        self.marker_labels[0].setText(state.marker_text(moving) if moving else "")
+        multi = state.options["multi_marker"] == "ON"
+        self.marker_diffs[0].setText(("▽n-▽:" if state.options["marker_diff"] == "OFFSET" else "SPACING:")
+                                     if multi else "")
+        for i in range(1, MARKER_ROWS):
+            name, value, diff = rows[i - 1] if i <= len(rows) else (f"{i:02d}", None, None)
+            show_name = value is not None or not rows
+            self.marker_names[i].setText(f"▽{name}:" if show_name else "")
+            self.marker_labels[i].setText(state.marker_text(value) if value else "")
+            self.marker_diffs[i].setText(state.difference_text(diff) if diff else "")
 
     # ------------------------------------------------------------------ events
     def resizeEvent(self, event) -> None:

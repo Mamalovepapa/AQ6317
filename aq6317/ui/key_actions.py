@@ -84,7 +84,17 @@ class Digits:
     """LVL DIGIT: 1, 2 or 3 decimals."""
 
 
-Action = Entry | Pick | Flip | Run | Set | Select | Pulse | Do | Ask | Digits
+@dataclass(frozen=True)
+class Method:
+    """SPEC WD: choose the width method; the analyzer measures at once."""
+
+
+@dataclass(frozen=True)
+class Threshold:
+    """SPEC THR: the threshold of the selected width method; the analyzer measures at once."""
+
+
+Action = Entry | Pick | Flip | Run | Set | Select | Pulse | Do | Ask | Digits | Method | Threshold
 
 # CENTER 1-6 presets: the values shown on the keys in menus.py
 CENTER_PRESETS = {"CENTER 1\n1310.00nm": 1310.00, "CENTER 2\n1550.00nm": 1550.00,
@@ -150,6 +160,21 @@ ACTIONS: dict[tuple[str, str], Action] = {
     ("PEAK SEARCH", "NEXT SRCH\nLEFT"): Run(c.NEXT_LEFT),
     ("PEAK SEARCH", "AUTO\nSEARCH"): Flip(c.AUTO_SEARCH, "auto_search"),
     ("PEAK SEARCH", "MODE DIFF"): Entry(c.MODE_DIFFERENCE, "Mode difference", "mode_diff"),
+    # [ANALYSIS] spectral width, and the PARAMETER menu of each method
+    ("ANALYSIS", "SPEC WD"): Method(),
+    ("ANALYSIS", "SPEC THR"): Threshold(),
+    ("ENVELOPE", "ENV TH1"): Entry(c.ENVELOPE_TH1, "Envelope threshold TH1", "env_th1"),
+    ("ENVELOPE", "ENV TH2"): Entry(c.ENVELOPE_TH2, "Envelope limit TH2", "env_th2"),
+    ("ENVELOPE", "ENV K"): Entry(c.ENVELOPE_K, "Envelope magnification K", "env_k"),
+    ("THRESH", "THRESH TH"): Entry(c.THRESHOLD_TH, "Threshold TH", "thr_th"),
+    ("THRESH", "THRESH K"): Entry(c.THRESHOLD_K, "Threshold magnification K", "thr_k"),
+    ("THRESH", "MODE FIT"): Flip(c.MODE_FIT, "mode_fit"),
+    ("RMS", "RMS TH"): Entry(c.RMS_TH, "RMS threshold TH", "rms_th"),
+    ("RMS", "RMS K"): Entry(c.RMS_K, "RMS magnification K", "rms_k"),
+    ("PEAK RMS", "PK RMS TH"): Entry(c.PEAK_RMS_TH, "Peak RMS threshold TH", "prm_th"),
+    ("PEAK RMS", "PK RMS K"): Entry(c.PEAK_RMS_K, "Peak RMS magnification K", "prm_k"),
+    ("NOTCH", "NOTCH TH"): Entry(c.NOTCH_TH, "Notch threshold TH", "notch_th"),
+    ("NOTCH", "PEAK\nBOTTOM"): Flip(c.NOTCH_SIDE, "notch_side"),
     # The same marker keys are in two or three menus.
     **{(menu, label): action for menu in ("MARKER", "PEAK SEARCH") for label, action in {
         "SET\nMARKER 1&2": Do("set_marker_1_2"),

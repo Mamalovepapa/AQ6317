@@ -11,7 +11,9 @@ format of the manual (Table 9-4) and copies the traps of the real unit:
   ignored and set the WARN bit (manual p. 9-61 (1)).
 - a marker that is not set gets no reply here (CMDERR): the manual does not say what the real
   unit answers, so the driver must never ask.
-Not simulated yet (PLAN step 5): analysis, hold / average / calculated traces, split
+- spectral width and notch width follow the algorithms of manual 5.4 (p. 5-179 ... 5-184);
+  when there is nothing to measure the WARN bit is set and there is no result.
+Not simulated yet (PLAN step 5): ANALYSIS1, hold / average / calculated traces, split
 display, label, memory. Those codes set CMDERR here.
 """
 
@@ -25,7 +27,7 @@ import numpy as np
 
 from aq6317.instrument import commands as c
 
-SPECTRA = ("FBG", "DFB laser", "Broadband")
+SPECTRA = ("FBG", "DFB laser", "Broadband", "Notch filter")
 SWEEP_SECONDS = 1.2                  # with AVG1; more averages take longer, up to 10 s
 BUFFER = 512
 FLOOR = {"NORM HOLD": -65.0, "NORM AUTO": -67.0, "MID": -72.0,
@@ -37,7 +39,15 @@ _STORED = (                          # settings that only need to be kept and re
     c.WAVELENGTH_BASIS, c.SWEEP_INTERVAL, c.ACTIVE_TRACE, c.X_UNIT,
     c.SWEEP_BETWEEN_MARKERS, c.SEARCH_BETWEEN_MARKERS, c.MULTI_MARKER, c.MARKER_DIFFERENCE,
     c.MARKER_DIGITS, c.MARKER_AUTO_UPDATE, c.MARKER_UNIT, c.AUTO_SEARCH, c.MODE_DIFFERENCE,
+    *(d for group in c.WIDTH_PARAMETERS.values() for d in group),
 )
+# Start values of the width settings, as printed on the keys in the manual (p. 5-49 ... 5-52).
+_WIDTH_DEFAULTS = {c.ENVELOPE_TH1: 3.0, c.ENVELOPE_TH2: 10.0, c.ENVELOPE_K: 1.0, c.THRESHOLD_TH: 10.0,
+                   c.THRESHOLD_K: 1.0, c.RMS_TH: 20.0, c.RMS_K: 2.35, c.PEAK_RMS_TH: 20.0,
+                   c.PEAK_RMS_K: 2.35, c.NOTCH_TH: 3.0}
+_WIDTH_CODES = {d.code: method for method, (d, _setting) in c.WIDTH_THRESHOLDS.items() if d is not None}
+_WIDTH_HEADERS = {"ENVELOPE": "SEEN", "THRESH": "SWTH", "RMS": "SWRM", "PEAK RMS": "SWPR", "NOTCH": "SWNC"}
+_CODES_WITH_DIGIT = [d for d in _STORED if d.code[-1].isdigit()]          # ENVT1, ENVT2
 _LINE_MARKERS = {1: c.LINE_MARKER_1, 2: c.LINE_MARKER_2, 3: c.LINE_MARKER_3, 4: c.LINE_MARKER_4}
 _LINEAR_REF_CODES = {code: unit_w for _name, unit_w, code in c.POWER_UNITS}
 
@@ -60,6 +70,9 @@ def spectrum_dbm(kind: str, wl: np.ndarray, resolution: float, floor: float,
                  + _peak(wl, 1549.02, width(0.001), -40) + _peak(wl, 1551.22, width(0.001), -40))
     elif kind == "Broadband":
         power = _peak(wl, 1550.0, width(40), -30)
+    elif kind == "Notch filter":                       # broadband light through a 0.4 nm notch
+        dip = np.exp(-4 * np.log(2) * ((wl - 1550.0) / width(0.40)) ** 2)
+        power = _peak(wl, 1550.0, width(40), -30) * (1 - 0.99 * dip)
     else:
         raise ValueError(f"unknown spectrum {kind!r}")
     # The noise is additive power: strong near the floor, invisible on the peak.
@@ -84,6 +97,105 @@ def modes(level: np.ndarray, difference: float) -> list[int]:
     return found
 
 
+def _crossing(wl: np.ndarray, level: np.ndarray, start: int, step: int, threshold: float) -> float | None:
+    """From `start`, walk one way (step -1 or 1) to the first point below `threshold`. Returns the
+    wavelength where the trace crosses it (straight line between the points), None at the end."""
+    i = start
+    if level[i] < threshold:
+        return float(wl[i])
+    while 0 <= i + step < len(level):
+        j = i + step
+        if level[j] < threshold:
+            f = (level[i] - threshold) / (level[i] - level[j])
+            return float(wl[i] + f * (wl[j] - wl[i]))
+        i = j
+    return None
+
+
+def _edges(wl: np.ndarray, level: np.ndarray, left: int, right: int, threshold: float) -> tuple[float, float] | None:
+    a, b = _crossing(wl, level, left, -1, threshold), _crossing(wl, level, right, 1, threshold)
+    return None if a is None or b is None else (a, b)
+
+
+def _envelope(wl: np.ndarray, level: np.ndarray, peaks: list[int], top: int, threshold: float, step: int) -> float:
+    """Follow the straight lines between mode peaks from the top outward, to where they cross the
+    threshold. No crossing: the last mode peak (p. 5-179, 5-180)."""
+    j = peaks.index(top)
+    while 0 <= j + step < len(peaks):
+        hi, lo = peaks[j], peaks[j + step]
+        if level[lo] < threshold:
+            f = (level[hi] - threshold) / (level[hi] - level[lo])
+            return float(wl[hi] + f * (wl[lo] - wl[hi]))
+        j += step
+    return float(wl[peaks[j]])
+
+
+def spectral_width(method: str, wl: np.ndarray, level: np.ndarray, setting: dict[str, float],
+                   mode_difference: float) -> tuple[float, float, int] | None:
+    """Manual 5.4.1 ... 5.4.3. `setting` = values by code (ENVT1 ...). Returns mean (center) nm,
+    width nm and number of modes, or None when the trace has nothing to measure."""
+    if len(wl) < 3 or not np.all(np.isfinite(level)):
+        return None
+    top = int(np.argmax(level))
+    peaks = sorted(set(modes(level, mode_difference)) | {top})
+    if method in ("RMS", "PEAK RMS"):
+        th, k = (setting["RMSTH"], setting["RMSK"]) if method == "RMS" else (setting["PRMTH"], setting["PRMK"])
+        limit = level[top] - th
+        use = np.flatnonzero(level >= limit) if method == "RMS" else np.array([i for i in peaks if level[i] >= limit])
+        power, w = 10 ** (level[use] / 10), wl[use]
+        mean = float((power * w).sum() / power.sum())
+        sigma = float(np.sqrt((power * (w - mean) ** 2).sum() / power.sum()))
+        return mean, k * sigma, len(use) if method == "PEAK RMS" else 0
+    if method == "THRESH":
+        k, threshold = setting["THRK"], level[top] - setting["THRTH"]
+        above = [i for i in peaks if level[i] >= threshold]
+        if len(above) >= 2 and setting["MODFT"]:
+            edges = (float(wl[above[0]]), float(wl[above[-1]]))
+        else:
+            edges = _edges(wl, level, above[0], above[-1], threshold)
+        if edges is None:
+            return None
+        count = sum(1 for i in peaks if wl[above[0]] <= wl[i] <= wl[above[-1]])
+    elif method == "ENVELOPE":
+        k, threshold = setting["ENVK"], level[top] - setting["ENVT1"]
+        above = [i for i in peaks if level[i] >= level[top] - setting["ENVT2"]]
+        if len(above) <= 1:
+            edges = _edges(wl, level, top, top, threshold)
+            if edges is None:
+                return None
+        else:
+            edges = (_envelope(wl, level, above, top, threshold, -1), _envelope(wl, level, above, top, threshold, 1))
+        count = len(above)
+    else:
+        raise ValueError(f"unknown method {method!r}")
+    a, b = edges
+    return (a + b) / 2, k * (b - a), max(count, 1)
+
+
+def notch_width(wl: np.ndarray, level: np.ndarray, threshold: float, side: str) -> tuple[float, float] | None:
+    """Manual 5.4.4: center and width of the notch around the lowest point. PEAK: `threshold` dB
+    below the higher shoulder; BOTTOM: `threshold` dB above the bottom."""
+    if len(wl) < 3:
+        return None
+    low = int(np.argmin(level))
+    if side == "PEAK":
+        if low == 0 or low == len(wl) - 1:
+            return None
+        left, right = int(np.argmax(level[:low])), low + int(np.argmax(level[low:]))
+        line = max(level[left], level[right]) - threshold
+        if level[low] >= line:
+            return None
+        a = _crossing(wl, level, left, 1, line)
+        b = _crossing(wl, level, right, -1, line)
+    else:
+        line = level[low] + threshold
+        a = _crossing(wl, -level, low, -1, -line)
+        b = _crossing(wl, -level, low, 1, -line)
+    if a is None or b is None:
+        return None
+    return (a + b) / 2, b - a
+
+
 class Simulator:
     def __init__(self, spectrum: str = "FBG", clock: Callable[[], float] = time.monotonic,
                  seed: int | None = None):
@@ -100,7 +212,8 @@ class Simulator:
         self._values.update({c.CENTER.code: 1550.0, c.SPAN.code: 10.0, c.RESOLUTION.code: 0.05,
                              c.AVERAGE.code: 1, c.SAMPLING.code: 1001,
                              c.MULTI_MARKER.code: 1, c.MARKER_DIGITS.code: 1,
-                             c.MODE_DIFFERENCE.code: 3.0})
+                             c.MODE_DIFFERENCE.code: 3.0, c.SPECTRAL_WIDTH.code: 0})
+        self._values.update({d.code: v for d, v in _WIDTH_DEFAULTS.items()})
         self._sensitivity = "NORM HOLD"
         self._light = "CW"
         self._pulse = 0                                    # PLMOD?: 0 LPF, 1 EXT TRG
@@ -115,6 +228,7 @@ class Simulator:
         self._lines: dict[int, float] = {}                 # line marker 1, 2 in nm; 3, 4 in dBm
         self._search_kind = "PEAK"
         self._decimals = 2                                 # LDTDIG
+        self._analysis: tuple[str, str] | None = None      # (header, values) of the last analysis
 
         self._sweep = "STOP"
         self._t0 = 0.0                                     # start of the current sweep
@@ -210,6 +324,8 @@ class Simulator:
             c.LINE_MARKER_2.query: lambda: self._line_reply(2),
             c.LINE_LEVEL_QUERIES[3]: lambda: self._line_reply(3),
             c.LINE_LEVEL_QUERIES[4]: lambda: self._line_reply(4),
+            c.SPECTRAL_WIDTH.query: lambda: f"{self._values[c.SPECTRAL_WIDTH.code]:.0f}",
+            c.ANALYSIS_QUERY: self._analysis_reply,
         })
         for t in c.TRACES:
             queries[c.TRACE_MODE_QUERY[t]] = lambda t=t: str(int(self._fixed[t]))
@@ -228,6 +344,15 @@ class Simulator:
         if code.startswith(c.MARKER_QUERY) and code[len(c.MARKER_QUERY):].isdigit():
             self._answer(self._fixed_reply(int(code[len(c.MARKER_QUERY):])))
             return
+        for d in _CODES_WITH_DIGIT:
+            if code.startswith(d.code):
+                try:
+                    if self._store(d, float(code[len(d.code):])):
+                        return
+                except ValueError:
+                    pass
+                self._set_bits(c.STB_CMDERR)
+                return
         for n, d in _LINE_MARKERS.items():
             if code.startswith(d.code):
                 if not self._set_line(n, d, code[len(d.code):]):
@@ -245,19 +370,28 @@ class Simulator:
                     return
             if self._set_marker(name, value):
                 return
+            if self._set_width(name, value):
+                return
             if name in (c.START.code, c.STOP.code) and self._set_edge(name, value):
                 return
         self._set_bits(c.STB_CMDERR)         # wrong code, wrong value, or not simulated yet
 
     # -------------------------------------------------------------- searches
+    def _screen_part(self, low: float | None = None, high: float | None = None) -> tuple[np.ndarray, np.ndarray]:
+        """The active trace between `low` and `high` nm (default: the visible part)."""
+        wl, level = self._trace(self._active)
+        low = self._start_wl if low is None else low
+        high = self._stop_wl if high is None else high
+        inside = (wl >= low - 1e-6) & (wl <= high + 1e-6)
+        return wl[inside], level[inside]
+
     def _search_area(self) -> tuple[np.ndarray, np.ndarray]:
         """The visible part of the active trace, or the part between L1 and L2. Bottom search: upside down."""
-        wl, level = self._trace(self._active)
-        low, high = self._start_wl, self._stop_wl
+        low = high = None
         if self._values[c.SEARCH_BETWEEN_MARKERS.code] and {1, 2} <= self._lines.keys():
             low, high = sorted((self._lines[1], self._lines[2]))
-        inside = (wl >= low - 1e-6) & (wl <= high + 1e-6)
-        return wl[inside], level[inside] if self._search_kind == "PEAK" else -level[inside]
+        wl, level = self._screen_part(low, high)
+        return wl, level if self._search_kind == "PEAK" else -level
 
     def _search(self, kind: str) -> None:
         self._search_kind = kind
@@ -287,6 +421,46 @@ class Simulator:
             self._set_bits(c.STB_CMDERR)
         else:
             self._reply = reply + "\r\n"
+
+    # -------------------------------------------------------------- analysis
+    def _set_width(self, name: str, value: float) -> bool:
+        """SW* (method) and SWENV / SWTHR / SWRMS / SWPRM (threshold of that method): set and measure."""
+        try:
+            if name == c.SPECTRAL_WIDTH.code:
+                method = c.WIDTH_METHODS[int(c.SPECTRAL_WIDTH.check(value))]
+            elif name in _WIDTH_CODES:
+                method = _WIDTH_CODES[name]
+                code, setting = c.WIDTH_THRESHOLDS[method]
+                self._values[setting.code] = setting.check(code.check(value))
+            else:
+                return False
+        except c.RangeError:
+            return False
+        self._values[c.SPECTRAL_WIDTH.code] = c.WIDTH_METHODS.index(method)
+        self._measure_width(method)
+        return True
+
+    def _measure_width(self, method: str) -> None:
+        """On the visible part of the active trace."""
+        wl, level = self._screen_part()
+        v = self._values
+        if method == "NOTCH":
+            found = notch_width(wl, level, v[c.NOTCH_TH.code], c.NOTCH_SIDE.names[int(v[c.NOTCH_SIDE.code])])
+            text = found and f"{found[0]:08.3f},{found[1]:08.3f}"
+        else:
+            found = spectral_width(method, wl, level, v, v[c.MODE_DIFFERENCE.code])
+            text = found and f"{found[0]:08.3f},{found[1]:08.3f},{found[2]:03d}"
+        if not text:
+            self._analysis = None
+            self._set_bits(c.STB_WARN)
+        else:
+            self._analysis = (_WIDTH_HEADERS[method], text)
+
+    def _analysis_reply(self) -> str | None:
+        if self._analysis is None:
+            return None                    # the manual does not say; the driver never asks then
+        header, text = self._analysis
+        return (f"{header} " if self._header else " ") + text
 
     # --------------------------------------------------------------- markers
     def _set_marker(self, name: str, value: float) -> bool:
@@ -582,7 +756,8 @@ class Simulator:
     def _auto(self) -> None:
         """AUTO finds the signal, chooses the settings and repeats."""
         center, span, ref = {"FBG": (1550.0, 5.0, -10.0), "DFB laser": (1550.1, 5.0, 0.0),
-                             "Broadband": (1550.0, 200.0, -20.0)}[self.spectrum]
+                             "Broadband": (1550.0, 200.0, -20.0),
+                             "Notch filter": (1550.0, 5.0, -20.0)}[self.spectrum]
         self._values.update({c.CENTER.code: center, c.SPAN.code: span})
         self._ref_dbm, self._log_scale, self._linear = ref, 10.0, False
         self._start("AUTO")

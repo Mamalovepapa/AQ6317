@@ -74,13 +74,18 @@ class InstrumentState:
     # Markers that are set -> (wavelength nm, level dBm). "" = moving marker, "01" ... "200" = fixed.
     markers: dict[str, tuple[float, float]] = field(default_factory=dict)
     line_markers: dict[str, float] = field(default_factory=dict)     # L1, L2 in nm; L3, L4 in dBm
+    # Last analysis run from the PC (driver.AnalysisResult: kind, threshold dB, values), None = none.
+    analysis: Any = None
     options: dict[str, str] = field(default_factory=_default_options)
     # Values shown on soft keys only.
     key_values: dict[str, str] = field(default_factory=lambda: {
         "sweep_interval": "MINIMUM", "segment_point": "1", "zero_span_time": "MINIMUM",
         "base_level": "0.0mW", "peak_hold": "1ms", "level_digit": "2", "mode_diff": "3.00dB",
         "spec_width_method": "ENVELOPE", "analysis1": "SMSR", "analysis2": "EDFA NF",
-        "spec_threshold": "3.0dB", "noise_mask": "OFF", "roll_avg_a": "100", "roll_avg_b": "100",
+        "spec_threshold": "3.00dB", "noise_mask": "OFF", "roll_avg_a": "100", "roll_avg_b": "100",
+        # PARAMETER settings of the width methods: start values printed in the manual (p. 5-49 ... 5-52)
+        "env_th1": "3.00dB", "env_th2": "10.00dB", "env_k": "1.00", "thr_th": "10.00dB", "thr_k": "1.00",
+        "rms_th": "20.0dB", "rms_k": "2.35", "prm_th": "20.0dB", "prm_k": "2.35", "notch_th": "3.0dB",
     })
 
     def update(self, values: dict[str, Any]) -> None:
@@ -142,6 +147,17 @@ class InstrumentState:
             rows.append((n, v, (v[0] - before[0], self._level_difference(v[1], before[1])) if before else None))
             if self.options["marker_diff"] == "SPACING":
                 before = v
+        return rows
+
+    def analysis_rows(self) -> list[tuple[str, str]]:
+        """The data area while an analysis result is shown: (name, value) per row."""
+        if self.analysis is None:
+            return []
+        kind, threshold, values = self.analysis
+        rows = [("SPEC WD:", f"{kind}  {threshold:.2f}dB"),
+                ("λc  :", f"{values[0]:.3f}nm"), ("Δλ  :", f"{values[1]:.3f}nm")]
+        if kind in ("ENVELOPE", "THRESH", "PEAK RMS"):         # the manual shows MODE for these
+            rows.append(("MODE:", str(int(values[2]))))
         return rows
 
     def _level_difference(self, a: float, b: float) -> float:
