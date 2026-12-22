@@ -8,13 +8,13 @@ Holidays skipped: Dec 24, 25, 30, 31, Jan 1. Weekends skipped.
 | 0 Set up | done (Windows Python 3.12.10 installed 2026-12-22) | 5% |
 | 1 Command map check | done | 5% |
 | 2 / 2b Layout and AQ6370D-style restyle | done; interface approved by Maria on 2026-12-16 | 15% |
-| 2c Front panel restyle (optional) | planned | 1% |
+| 2c Front panel restyle (optional) | done | 1% |
 | 3 Transport, simulator, driver, worker thread | done in demo mode; real GPIB not tested yet | 25% |
 | 4 Wire SWEEP / CENTER / SPAN / LEVEL / SETUP, value-entry pop-up | done in demo mode; BASE LVL and PEAK HOLD MODE greyed (VERIFY) | 15% |
 | 5 Markers, peak search, analysis, trace, display, memory | done in demo mode (all 6 parts); pull request into main still to do | 15% |
 | 6 PC functions: Save CSV / PNG, Load CSV, FBG report, model setting | done in demo mode; reflectivity and loss typed in (formula not known) | 10% |
 | 7 Package (.exe) and test | .exe built on Windows and checked; user guide PDF and release zip made; one manual click-through of the file functions left | 9% |
-About 90% of Phase 1 is done (estimate by planned hours). Every Phase 1 soft key works in demo mode.
+About 99% of Phase 1 is done (estimate by planned hours); left: one click-through of the file functions in the .exe. Every Phase 1 soft key works in demo mode.
 Keys still greyed until the real analyzer answers (VERIFY): BASE LVL, PEAK HOLD MODE, SMSR.
 
 Open items:
@@ -68,12 +68,17 @@ Layout and colours: UI_STYLE.md. Screenshots: `docs/screenshots/step2b_*.png`.
 Left for later steps (greyed now): Connect / Disconnect (step 3), Save CSV / Save PNG (step 6).
 Check: send the screenshots to Brian/team for approval.
 
-## Step 2c — Front panel restyle (optional, small)
+## Step 2c — Front panel restyle (optional, small) — DONE (2026-12-22)
 The full front panel (View > Show front panel) still has the old light style from step 2.
 Restyle it in the blue key style of the analyzer page. Keep it, because the DATA ENTRY block
 (keypad, ENTER, step keys, knob) mirrors the analyzer. Values are typed in the pop-up of step 4; the keypad is not wired.
 Its FUNCTION and SWEEP cards duplicate the key row and RPT/SGL/STP; remove them later only if
 Brian asks. Retake `step2b_frontpanel.png` and the Word update file afterwards.
+Done (branch `feat/step2c-front-panel`): blue frame, keys, knob and black value box with yellow
+text, from `#frontPanel` rules in `style.qss` (the knob takes its colours by palette). Same size
+and layout; the dock is still 300 px wide. Keypad presses now log how to type a value instead of
+the old "not wired yet (PLAN step 5)". `step2b_frontpanel.png` retaken. Tests check the key
+colours on screen. The Word update file waits for the next client update.
 
 ## Step 3 — Transport, simulator, driver (Dec 18–22) — DONE in demo mode (Dec 15)
 Prompt:

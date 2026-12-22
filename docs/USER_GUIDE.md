@@ -38,8 +38,9 @@ Some older units do not answer the identity query (`*IDN?`). The log then says "
 - RPT, SGL and STP under the screen start a repeated sweep, start a single sweep, and stop.
 - A key that needs a value opens a small window. Values outside the analyzer's range are refused
   there, before anything is sent.
-- View > Show front panel shows the analyzer's front-panel keys. View > Show log shows every command
-  and reply; errors are in red.
+- View > Show front panel shows the analyzer's front-panel keys. Its keypad and knob do not set
+  values in this version: press a soft key (for example CENTER) and type the value in the small
+  window. View > Show log shows every command and reply; errors are in red.
 
 ## 5. Saving files
 Files go to `Documents\AQ6317` the first time; after that, to the last folder used.
