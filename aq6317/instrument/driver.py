@@ -500,12 +500,18 @@ class AQ6317:
             self._auto_analysis, self._auto_failed = bool(actual), False
         elif command is c.AUTO_SEARCH:
             self._auto_search = bool(actual)
+        elif command in c.SPLIT_POSITION.values():
+            self._report_warning("a trace changed side, so UPPER / LOWER HOLD ended")
+        elif command in (c.UPPER_HOLD, c.LOWER_HOLD):
+            self._report_warning("a trace mode was changed during the hold, or the display is not split")
 
     def set_choice(self, command: c.Choice, name: str) -> None:
         self._write(command.set(name))
         actual = command.replies.get(int(self._number(command.query)))
         if actual != name:
             self._warn(f"{command.query[:-1]}: asked for {name}, the analyzer uses {actual}")
+        if command is c.DISPLAY_MODE:
+            self._report_warning("")
 
     # ------------------------------------------------------------------- traces
     def set_trace_mode(self, trace: str, code: str) -> None:
@@ -546,6 +552,47 @@ class AQ6317:
         if trace not in c.TRACES:
             raise c.RangeError(f"unknown trace {trace!r}")
         self.set_number(c.ACTIVE_TRACE, c.TRACES.index(trace))
+
+    # ------------------------------------------------------------------ display
+    def set_label(self, text: str) -> None:
+        """LABEL: the text in the top line of the screen. Empty text clears it (LBLCL)."""
+        code = c.label_code(text) if text else c.CLEAR_LABEL      # raises RangeError before sending
+        self._write(code)
+        actual = self._optional_text(c.LABEL_QUERY)
+        if actual is not None and actual.rstrip() != text.rstrip():
+            self._warn(f"LABEL: asked for {text!r}, the analyzer shows {actual!r}")
+
+    def clear_graph(self) -> None:
+        """GRAPH CLEAR: traces A, B and C get no data (p. 5-88)."""
+        self._write(c.CLEAR_GRAPH)
+
+    def _read_display(self, state: dict[str, Any], options: dict[str, str], key_values: dict[str, str]) -> None:
+        """NORMAL / SPLIT, the side of each trace, the holds, the noise mask and the label."""
+        mode = self._optional(c.DISPLAY_MODE.query)
+        if mode is not None:
+            options["display_mode"] = c.DISPLAY_MODE.replies.get(mode, "NORMAL")
+        if options.get("display_mode") == "SPLIT":     # the sides and holds matter only here
+            for t, command in c.SPLIT_POSITION.items():
+                side = self._optional(command.query)
+                if side in (0, 1):
+                    options[f"split_{t.lower()}"] = command.names[side]
+            for option, command in (("upper_hold", c.UPPER_HOLD), ("lower_hold", c.LOWER_HOLD)):
+                hold = self._optional(command.query)
+                if hold in (0, 1):
+                    options[option] = command.names[hold]
+        else:
+            options["upper_hold"] = options["lower_hold"] = "OFF"   # NORMAL ends both (p. 5-86)
+        mask = self._optional(c.NOISE_MASK.query)
+        if mask is not None:
+            off = mask == -999
+            key_values["noise_mask"] = "OFF" if off else f"{mask}dBm"
+            state["noise_mask_dbm"] = None if off else float(mask)
+        line = self._optional(c.MASK_LINE.query)
+        if line in (0, 1):
+            options["mask_line"] = c.MASK_LINE.names[line]
+        label = self._optional_text(c.LABEL_QUERY)
+        if label is not None:
+            state["label"] = label.rstrip()
 
     def _check_mode(self, trace: str, wanted: int, text: str) -> None:
         actual = self._optional(c.TRACE_MODE_QUERY[trace])
@@ -650,6 +697,7 @@ class AQ6317:
                 shown[t] = bool(on)
         if modes.get("C", "FIX") != "FIX":           # FIX keeps what C holds: dB after A-B, B-A, NORMALIZE
             self._relative_c = modes["C"] in c.RELATIVE_C
+        self._read_display(state, options, key_values)
         return {**state, "trace_mode": modes, "trace_shown": shown, "options": options,
                 "key_values": key_values, "c_relative": self._relative_c}
 
@@ -768,6 +816,18 @@ class AQ6317:
         self._log(f"{text} -> {shown.strip()}")
         return reply
 
+    def _report_warning(self, reason: str) -> None:
+        """Display settings that the analyzer takes with WARNING (p. 5-89): say so now, not at the
+        next sweep. The other status bits wait for poll()."""
+        try:
+            stb = self._t.read_stb()
+        except TransportTimeout:
+            return
+        self._held |= stb & ~c.STB_WARN
+        if stb & c.STB_WARN:
+            number = self._query(c.WARNING_QUERY).strip()
+            self._warn(f"The analyzer shows warning {number}" + (f": {reason}" if reason else ""))
+
     def _after_no_reply(self) -> None:
         """A query the analyzer cannot answer also sets CMDERR. The caller reports it as "no reply",
         so drop that bit (no second message from poll). The other bits are kept for poll()."""
@@ -778,6 +838,21 @@ class AQ6317:
 
     def _number(self, query: str) -> float:
         return parse_number(self._query(query), query)
+
+    def _optional_text(self, query: str) -> str | None:
+        """A text reply (LBL?). Quotes around it are taken off (the reply format is VERIFY)."""
+        if query in self._unsupported:
+            return None
+        try:
+            reply = self._query(query)
+        except TransportTimeout:
+            self._after_no_reply()
+            self._unsupported.add(query)
+            self._warn(f"{query}: no reply, not supported by this analyzer")
+            return None
+        if len(reply) >= 2 and reply[0] == reply[-1] and reply[0] in "'\"":
+            reply = reply[1:-1]
+        return reply
 
     def _optional(self, query: str) -> int | None:
         """For codes an older AQ6317 may not have: ask once, then leave it alone."""

@@ -21,7 +21,12 @@ format of the manual (Table 9-4) and copies the traps of the real unit:
   quadratic of dB over optical frequency, p. 5-164; the limit is taken below the highest point),
   copies (the target becomes FIX). FIX of all three traces stops the sweep and sets WARN (p. 5-74).
   NORMALIZE and CURVE FIT act at once and after each sweep.
-Not simulated yet (PLAN step 5): SMSR, split display, label, memory. Those codes set CMDERR here.
+- display (p. 5-85 ... 5-88): NORMAL / SPLIT, the side of each trace, UPPER / LOWER HOLD (the traces
+  of that side become FIX; when the hold ends they get their mode back - VERIFY), label, noise mask
+  and mask line are kept and read back. A new side for a trace ends the holds with WARNING; SPLIT
+  and NORMAL end them too. A hold in NORMAL display is ignored with WARNING (VERIFY). The noise mask
+  is a screen function: LDATA stays unmasked here (VERIFY); the PC masks the drawing.
+Not simulated yet (PLAN step 5): SMSR, memory. Those codes set CMDERR here.
 """
 
 from __future__ import annotations
@@ -48,7 +53,7 @@ _STORED = (                          # settings that only need to be kept and re
     c.WAVELENGTH_BASIS, c.SWEEP_INTERVAL, c.ACTIVE_TRACE, c.X_UNIT,
     c.SWEEP_BETWEEN_MARKERS, c.SEARCH_BETWEEN_MARKERS, c.MULTI_MARKER, c.MARKER_DIFFERENCE,
     c.MARKER_DIGITS, c.MARKER_AUTO_UPDATE, c.MARKER_UNIT, c.AUTO_SEARCH, c.MODE_DIFFERENCE,
-    c.AUTO_ANALYSIS, c.POWER_OFFSET,
+    c.AUTO_ANALYSIS, c.POWER_OFFSET, c.NOISE_MASK, c.MASK_LINE,
     *(d for group in c.WIDTH_PARAMETERS.values() for d in group),
 )
 # Start values of the width settings, as printed on the keys in the manual (p. 5-49 ... 5-52).
@@ -72,6 +77,23 @@ _WINDOW_MODE_DIFF = 3.0
 EFFECTIVE_RESOLUTION = float(np.sqrt(np.pi / (4 * np.log(2))))
 _LINE_MARKERS = {1: c.LINE_MARKER_1, 2: c.LINE_MARKER_2, 3: c.LINE_MARKER_3, 4: c.LINE_MARKER_4}
 _LINEAR_REF_CODES = {code: unit_w for _name, unit_w, code in c.POWER_UNITS}
+
+
+def split_codes(text: str) -> list[str]:
+    """Codes are separated by commas; spaces are ignored, except inside a 'quoted' label."""
+    codes, part, quoted = [], [], False
+    for ch in text:
+        if ch == "'":
+            quoted = not quoted
+        elif not quoted and ch == ",":
+            codes.append("".join(part))
+            part = []
+            continue
+        elif not quoted and ch == " ":
+            continue
+        part.append(ch)
+    codes.append("".join(part))
+    return codes
 
 
 def _peak(wl: np.ndarray, center: float, fwhm: float, level: float) -> np.ndarray:
@@ -269,7 +291,8 @@ class Simulator:
         self._values.update({c.CENTER.code: 1550.0, c.SPAN.code: 10.0, c.RESOLUTION.code: 0.05,
                              c.AVERAGE.code: 1, c.SAMPLING.code: 1001,
                              c.MULTI_MARKER.code: 1, c.MARKER_DIGITS.code: 1,
-                             c.MODE_DIFFERENCE.code: 3.0, c.SPECTRAL_WIDTH.code: 0})
+                             c.MODE_DIFFERENCE.code: 3.0, c.SPECTRAL_WIDTH.code: 0,
+                             c.NOISE_MASK.code: -999})
         self._values.update({d.code: v for d, v in _WIDTH_DEFAULTS.items()})
         self._sensitivity = "NORM HOLD"
         self._light = "CW"
@@ -281,6 +304,10 @@ class Simulator:
         self._raw_c: tuple[np.ndarray, np.ndarray] | None = None   # NORMALIZE / CURVE FIT: C before it
         self._c_db = False                                 # C holds dB (A-B, B-A, NORMALIZE; FIX keeps it)
         self._shown = {"A": True, "B": False, "C": False}
+        self._split = False                                # DISP?: 0 NORMAL, 1 SPLIT (Table 5-3: NORMAL)
+        self._upper = {"A": True, "B": True, "C": False}   # ULTRx?: 1 UP, 0 LOW
+        self._holds: dict[bool, dict[str, int]] = {}       # side (True = upper) -> modes before the hold
+        self._label = ""
 
         self._marker: float | None = None                  # moving marker, nm; it sits on the active trace
         self._fixed_markers: dict[int, tuple[float, float]] = {}       # number -> (nm, dBm)
@@ -303,11 +330,10 @@ class Simulator:
     def receive(self, text: str) -> None:
         """Bytes arriving from the PC, with the CR LF at the end."""
         self._advance()
-        text = text.replace(" ", "")
         if len(text) > BUFFER:
             self._set_bits(c.STB_BUFOVR)
             text = text[:BUFFER]
-        for code in text.strip("\r\n").split(","):
+        for code in split_codes(text.strip("\r\n")):
             if code:
                 self._execute(code)
 
@@ -337,7 +363,9 @@ class Simulator:
             c.PEAK_TO_CENTER: self._peak_to_center, c.PEAK_TO_REF: self._peak_to_ref,
             c.WIDTH_TO_SPAN: self._width_to_span, c.LINEAR_SCALE: put("_linear", True),
             c.PULSE_LPF: lambda: self._set_pulse(0), c.PULSE_EXT_TRIGGER: lambda: self._set_pulse(1),
-            c.CLEAR_GRAPH: self._clear,
+            c.CLEAR_GRAPH: self._clear, c.CLEAR_LABEL: put("_label", ""),
+            **{code: (lambda split=(name == "SPLIT"): self._set_split(split))
+               for name, code in c.DISPLAY_MODE.codes.items()},
             c.MARKER_TO_CENTER: self._marker_to_center, c.MARKER_TO_REF: self._marker_to_ref,
             c.CLEAR_MARKERS: self._clear_markers, c.CLEAR_LINE_MARKERS: lambda: self._lines.clear(),
             c.LINE_MARKERS_TO_SPAN: self._lines_to_span,
@@ -390,12 +418,17 @@ class Simulator:
             c.LINE_LEVEL_QUERIES[4]: lambda: self._line_reply(4),
             c.SPECTRAL_WIDTH.query: lambda: f"{self._values[c.SPECTRAL_WIDTH.code]:.0f}",
             c.ANALYSIS_QUERY: self._analysis_reply,
+            c.DISPLAY_MODE.query: lambda: str(int(self._split)),
+            c.UPPER_HOLD.query: lambda: str(int(True in self._holds)),
+            c.LOWER_HOLD.query: lambda: str(int(False in self._holds)),
+            c.LABEL_QUERY: lambda: self._label,
         })
         for t in c.TRACES:
             queries[c.TRACE_MODE_QUERY[t]] = lambda t=t: str(self._mode[t])
             queries[c.TRACE_DISPLAY_QUERY[t]] = lambda t=t: str(int(self._shown[t]))
             queries[c.LEVEL_DATA[t]] = lambda t=t: self._level_data(t)
             queries[c.WAVELENGTH_DATA[t]] = lambda t=t: self._data("NM", "08.3f", self._trace(t)[0])
+            queries[c.SPLIT_POSITION[t].query] = lambda t=t: str(int(self._upper[t]))
         return queries
 
     def _execute(self, code: str) -> None:
@@ -404,6 +437,13 @@ class Simulator:
             return
         if code in self._actions:
             self._actions[code]()
+            return
+        label = re.fullmatch(r"LBL'([^']*)'", code)
+        if label:
+            if len(label.group(1)) <= c.LABEL_MAX:
+                self._label = label.group(1)
+            else:
+                self._set_bits(c.STB_CMDERR)
             return
         if code.startswith(c.MARKER_QUERY) and code[len(c.MARKER_QUERY):].isdigit():
             self._answer(self._fixed_reply(int(code[len(c.MARKER_QUERY):])))
@@ -437,6 +477,8 @@ class Simulator:
             if self._set_width(name, value):
                 return
             if self._set_trace_number(name, value):
+                return
+            if self._set_display(name, value):
                 return
             if name in (c.START.code, c.STOP.code) and self._set_edge(name, value):
                 return
@@ -986,6 +1028,55 @@ class Simulator:
             return False
         self._set_mode(trace, base + int(number))
         return True
+
+    # ---------------------------------------------------------------- display
+    def _set_split(self, split: bool) -> None:
+        """NORMAL / SPLIT: turning SPLIT on or off ends both holds (p. 5-86). The same mode
+        again changes nothing here (VERIFY)."""
+        if split != self._split:
+            self._end_holds()
+            self._split = split
+
+    def _set_display(self, name: str, value: float) -> bool:
+        """ULTRA / ULTRB / ULTRC (side of a trace) and UHLD / LHLD (hold of a side): 0 or 1."""
+        if value not in (0, 1):
+            return False
+        on = bool(value)
+        for t, command in c.SPLIT_POSITION.items():
+            if name == command.code:
+                if self._upper[t] != on:
+                    self._upper[t] = on
+                    if self._holds:                           # a new side ends the holds (p. 5-89)
+                        self._end_holds()
+                        self._set_bits(c.STB_WARN)
+                return True
+        if name not in (c.UPPER_HOLD.code, c.LOWER_HOLD.code):
+            return False
+        side = name == c.UPPER_HOLD.code
+        if not self._split:
+            self._set_bits(c.STB_WARN)                        # no upper or lower side (VERIFY)
+        elif on and side not in self._holds:
+            traces = [t for t in c.TRACES if self._upper[t] == side]
+            self._holds[side] = {t: self._mode[t] for t in traces}
+            for t in traces:
+                if self._mode[t] != 1:
+                    self._fix(t)
+        elif not on:
+            self._end_hold(side)
+        return True
+
+    def _end_holds(self) -> None:
+        for side in list(self._holds):
+            self._end_hold(side)
+
+    def _end_hold(self, side: bool) -> None:
+        """The traces of that side get back the mode they had before the hold (VERIFY). A trace
+        whose mode was changed during the hold keeps it, with WARNING (p. 5-89 (11))."""
+        for t, mode in self._holds.pop(side, {}).items():
+            if self._mode[t] != 1:
+                self._set_bits(c.STB_WARN)
+            elif mode != 1:
+                self._set_mode(t, mode)
 
     # --------------------------------------------------------------- actions
     def _peak_of_active(self) -> tuple[float, float]:

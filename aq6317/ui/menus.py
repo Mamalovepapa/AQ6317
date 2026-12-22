@@ -90,9 +90,6 @@ SPLIT_MENU = Menu("SPLIT", [[
     _toggle("TRACE A", "split_a", ("UP", "LOW")), _toggle("TRACE B", "split_b", ("UP", "LOW")),
     _toggle("TRACE C", "split_c", ("UP", "LOW")), _toggle("UPPER\nHOLD", "upper_hold"),
     _toggle("LOWER\nHOLD", "lower_hold"), RETURN]])
-LABEL_MENU = Menu("LABEL", [[
-    K("→"), K("←"), K("INSERT"), K("DELETE"), K("ALL CLEAR"), K("ENTER"),
-    K("DONE", back=True), K("CANCEL", back=True)]])
 
 _LIST_KEY = _toggle("LBL LIST\nCONDTN", "memory_list", ("LBL", "CONDTN"))
 SAVE_MENU = Menu("SAVE", [[
@@ -217,7 +214,7 @@ MENUS: dict[str, Menu] = {m.name: m for m in (
     Menu("DISPLAY", [[
         K("NORMAL\nDISPLAY", active=("display_mode", "NORMAL")),
         K("SPLIT\nDISPLAY", active=("display_mode", "SPLIT"), sub=SPLIT_MENU),
-        _off("3D\nDISPLAY"), K("LABEL", sub=LABEL_MENU), _entry("NOISE MSK", "noise_mask"),
+        _off("3D\nDISPLAY"), K("LABEL"), _entry("NOISE MSK", "noise_mask"),
         _toggle("MASK LINE", "mask_line", ("VERT", "HRZN")), K("GRAPH\nCLEAR"),
     ]]),
     # 5.1.13

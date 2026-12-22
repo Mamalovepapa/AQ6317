@@ -133,12 +133,18 @@ class CopyTrace:
 
 
 @dataclass(frozen=True)
+class Label:
+    """LABEL: the PC edits the text in a pop-up and sends it once (the analyzer's editor keys
+    move a cursor on its own screen and have no GPIB codes)."""
+
+
+@dataclass(frozen=True)
 class TraceList:
     """TRACE LIST: the analyzer's own window has no GPIB code, so the PC shows its own list."""
 
 
 Action = (Entry | Pick | Flip | Run | Set | Select | Pulse | Do | Ask | Digits | Method | Threshold | Analysis1
-          | TraceMode | TraceNumber | TraceShown | NextTrace | CopyTrace | TraceList)
+          | TraceMode | TraceNumber | TraceShown | NextTrace | CopyTrace | Label | TraceList)
 
 # CENTER 1-6 presets: the values shown on the keys in menus.py
 CENTER_PRESETS = {"CENTER 1\n1310.00nm": 1310.00, "CENTER 2\n1550.00nm": 1550.00,
@@ -240,6 +246,16 @@ ACTIONS: dict[tuple[str, str], Action] = {
     ("EFFECT C", "CURVE FIT\nC"): TraceNumber("C", c.CURVE_FIT_C, "Curve fit C: limit", "curve_fit_c"),
     ("EFFECT C", "CURVE FIT\nPK C"): TraceNumber("C", c.CURVE_FIT_PEAK_C, "Curve fit peak C: limit",
                                                   "curve_fit_pk_c"),
+    # [DISPLAY]
+    ("DISPLAY", "NORMAL\nDISPLAY"): Select(c.DISPLAY_MODE, "NORMAL"),
+    ("DISPLAY", "SPLIT\nDISPLAY"): Select(c.DISPLAY_MODE, "SPLIT"),         # then the SPLIT menu opens
+    ("DISPLAY", "LABEL"): Label(),
+    ("DISPLAY", "NOISE MSK"): Entry(c.NOISE_MASK, "Noise mask", "noise_mask"),
+    ("DISPLAY", "MASK LINE"): Flip(c.MASK_LINE, "mask_line"),
+    ("DISPLAY", "GRAPH\nCLEAR"): Do("clear_graph"),
+    **{("SPLIT", f"TRACE {t}"): Flip(c.SPLIT_POSITION[t], f"split_{t.lower()}") for t in c.TRACES},
+    ("SPLIT", "UPPER\nHOLD"): Flip(c.UPPER_HOLD, "upper_hold"),
+    ("SPLIT", "LOWER\nHOLD"): Flip(c.LOWER_HOLD, "lower_hold"),
     # The same marker keys are in two or three menus.
     **{(menu, label): action for menu in ("MARKER", "PEAK SEARCH") for label, action in {
         "SET\nMARKER 1&2": Do("set_marker_1_2"),

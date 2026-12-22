@@ -436,7 +436,7 @@ def test_quick_state_is_short_and_full_state_is_complete(rig):
     assert {"resolution_nm", "average", "trace_mode", "key_values"} <= set(full)
     assert full["key_values"] == {"sweep_interval": "MINIMUM", "zero_span_time": "MINIMUM", "level_digit": "2",
                                   "mode_diff": "3.00dB", "spec_width_method": "ENVELOPE", "spec_threshold": "3.00dB",
-                                  "env_th1": "3.00dB", "env_th2": "10.00dB", "env_k": "1.00"}
+                                  "env_th1": "3.00dB", "env_th2": "10.00dB", "env_k": "1.00", "noise_mask": "OFF"}
     state = InstrumentState()
     state.update(full)
     assert state.value_text("sweep_interval") == "MINIMUM"

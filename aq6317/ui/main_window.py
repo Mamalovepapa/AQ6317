@@ -351,6 +351,8 @@ class MainWindow(QMainWindow):
             case ka.Set(command=cmd, value=value):
                 call("set_number", cmd, value)
             case ka.Select(command=cmd, name=name):
+                if cmd is c.DISPLAY_MODE and s.options["display_mode"] == name:
+                    return                   # SPLIT again only opens its menu; a hold stays on
                 call("set_choice", cmd, name)
             case ka.Pulse(name=name):
                 call("set_pulse_mode", name)
@@ -397,6 +399,10 @@ class MainWindow(QMainWindow):
                 call("set_active_trace", c.TRACES[(c.TRACES.index(active) + 1) % len(c.TRACES)])
             case ka.CopyTrace(source=source, target=target):
                 call("copy_trace", source, target)
+            case ka.Label():
+                text = value_entry.ask_text(self, "Label", s.label)
+                if text is not None:
+                    call("set_label", text)
             case ka.TraceList():
                 self.show_trace_list()
 

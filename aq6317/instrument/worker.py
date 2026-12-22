@@ -23,7 +23,8 @@ LIVE_REFRESH_SECONDS = 1.0
 MAX_TIMEOUTS = 3                     # this many in a row while polling = connection lost
 # Driver methods that change trace data or which traces are shown: read the traces again
 # (during a sweep the next refresh does that anyway).
-TRACE_METHODS = frozenset({"set_trace_mode", "set_trace_number", "copy_trace", "set_trace_shown"})
+TRACE_METHODS = frozenset({"set_trace_mode", "set_trace_number", "copy_trace", "set_trace_shown",
+                           "clear_graph"})
 
 _QUIT = object()
 

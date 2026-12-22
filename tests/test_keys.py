@@ -12,7 +12,7 @@ from aq6317.ui import key_actions as ka
 from aq6317.ui import main_window, value_entry
 from aq6317.ui.menus import MENUS, NOT_IN_VERSION, PARAMETER_MENUS, PULSE_MENU, trace_menu, walk
 
-WIRED_MENUS = ("CENTER", "SPAN", "LEVEL", "SETUP", "MARKER", "PEAK SEARCH", "ANALYSIS", "TRACE")
+WIRED_MENUS = ("CENTER", "SPAN", "LEVEL", "SETUP", "MARKER", "PEAK SEARCH", "ANALYSIS", "TRACE", "DISPLAY")
 TRACE_MENUS = [trace_menu(t) for t in "ABC"]                      # TRACE page 1 follows the active trace
 
 
@@ -216,10 +216,13 @@ def test_linear_scale(qapp, win):
 def test_peak_to_center_ref_and_span(qapp, win):
     win.answers["ask_number"] = 1548.0
     press(win, "CENTER", "CENTER")
+    wait_until(qapp, lambda: win.display.condition_labels["CENTER"].text() == "1548.00nm")
     win.display.sweep_buttons["SGL"].click()
-    wait_until(qapp, lambda: win.display.condition_labels["CENTER"].text() == "1548.00nm"
-               and not win.display.sweep_buttons["SGL"].isChecked() and win.state.sweep_state == "STOP")
-    wait_until(qapp, lambda: np.nanmax(win.display.curves["A"].getData()[1]) > -30)
+    # Wait for the data of this sweep (it starts at 1543 nm): a code sent during the sweep acts at
+    # once, on the half-swept trace, like on the real analyzer.
+    wait_until(qapp, lambda: abs(win.display.curves["A"].getData()[0][0] - 1543.0) < 0.005
+               and win.state.sweep_state == "STOP")
+    assert np.nanmax(win.display.curves["A"].getData()[1]) > -30
     press(win, "CENTER", "PEAK\n→CENTER")
     wait_until(qapp, lambda: win.display.condition_labels["CENTER"].text() == "1550.00nm")
     press(win, "LEVEL", "PEAK\n→REF LEVEL")

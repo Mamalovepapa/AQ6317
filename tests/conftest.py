@@ -42,7 +42,7 @@ def win(qapp, window, monkeypatch):
 
     window.answers = {}
     window.asked = []
-    for name in ("ask_number", "ask_linear_level", "ask_choice"):
+    for name in ("ask_number", "ask_linear_level", "ask_choice", "ask_text"):
         def fake(*args, _name=name):
             window.asked.append((_name, args[1:]))
             return window.answers.get(_name)

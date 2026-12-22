@@ -232,7 +232,7 @@ def test_roll_avg_key_asks_for_the_number(qapp, win):
     wait_until(qapp, lambda: win.state.trace_mode["A"] == "ROLL AVG")
     assert win.state.value_text("roll_avg_a") == "20"
     _name, (title, command, current) = win.asked[-1][0], win.asked[-1][1][:3]
-    assert command is c.ROLLING_AVERAGE["A"] and current == "100"
+    assert command is c.ROLLING_AVERAGE["A"] and current == "5"                # start value, Table 5-3
 
 
 def test_trace_list_shows_the_three_traces(qapp, win):

@@ -327,6 +327,8 @@ DISPLAY_MODE = Choice("DISP?", {"NORMAL": "NORMD", "SPLIT": "SPLIT"}, {0: "NORMA
 SPLIT_POSITION = {t: Toggle(f"ULTR{t}", ("LOW", "UP")) for t in TRACES}
 UPPER_HOLD, LOWER_HOLD = Toggle("UHLD"), Toggle("LHLD")
 CLEAR_LABEL, CLEAR_GRAPH = "LBLCL", "CLR"
+LABEL_QUERY = "LBL?"                     # reply: the label text (p. 9-27)
+LABEL_MAX = 50
 NOISE_MASK = Number("NMSK", -100, 0, 0, "dBm", extra=(-999.0,), label="Noise mask")
 MASK_LINE = Toggle("MSKL", ("VERT", "HRZN"))
 SAVE_TRACE = {t: Number(f"SAVE{t}", 0, 31, label="Memory", has_query=False) for t in TRACES}
@@ -338,6 +340,19 @@ ACTIONS = frozenset({
     MARKER_TO_CENTER, MARKER_TO_REF, LINE_MARKERS_TO_SPAN,
     PEAK_SEARCH, BOTTOM_SEARCH, NEXT_SEARCH, NEXT_RIGHT, NEXT_LEFT,
 })
+
+
+def label_code(text: str) -> str:
+    """`LBL'text'` (p. 9-27): at most 50 printable characters. A quote or a comma would end
+    the text or the command early, so they are refused (the screen editor has neither)."""
+    bad = sorted({ch for ch in text if not " " <= ch <= "~" or ch in "',"})
+    if bad:
+        raise RangeError("Label: these characters are not allowed: " + " ".join(repr(ch) for ch in bad))
+    if not text.strip():
+        raise RangeError("Label: empty (use LABEL CLEAR)")
+    if len(text) > LABEL_MAX:
+        raise RangeError(f"Label: {len(text)} characters, at most {LABEL_MAX}")
+    return f"LBL'{text}'"
 
 
 def trace_mode_name(trace: str, reply: int) -> str:
