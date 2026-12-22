@@ -222,7 +222,8 @@ class SoftKeyColumn(QFrame):
         if name == "TRACE":
             return trace_menu(self.state.value_text("active_trace"))
         if name == "ANALYSIS":
-            return analysis_menu(self.state.value_text("spec_width_method"))
+            first = "analysis1" if self.state.value_text("analysis_kind") == "ANALYSIS1" else "spec_width_method"
+            return analysis_menu(self.state.value_text(first))
         return MENUS[name]
 
     def _render(self) -> None:

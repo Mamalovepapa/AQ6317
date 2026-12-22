@@ -55,10 +55,7 @@ def _toggle(label: str, value: str, states: tuple[str, ...] = ON_OFF, **kw) -> S
     return SoftKey(label, value=value, states=states, **kw)
 
 
-def _number_dialog(name: str) -> Menu:
-    return Menu(name, [[K("SET", back=True), K("CLEAR", back=True), K("CANCEL", back=True)]])
-
-
+# SET MKR / CLR MKR: the SET / CLEAR / CANCEL sub-level of the analyzer is the number pop-up here.
 # ---------------------------------------------------------------- sub-levels
 PULSE_MENU = Menu("PLS LIGHT", [[
     K("LPF MODE", active=("pulse_mode", "LPF")),
@@ -66,38 +63,43 @@ PULSE_MENU = Menu("PLS LIGHT", [[
     K("EXT TRG\nMODE", active=("pulse_mode", "EXT TRG")), RETURN]])
 
 PARAMETER_MENUS: dict[str, Menu] = {
-    "ENVELOPE": Menu("ENVELOPE", [[_entry("ENV TH1"), _entry("ENV TH2"), _entry("ENV K"), RETURN]]),
-    "THRESH": Menu("THRESH", [[_entry("THRESH TH"), _entry("THRESH K"),
+    "ENVELOPE": Menu("ENVELOPE", [[_entry("ENV TH1", "env_th1"), _entry("ENV TH2", "env_th2"),
+                                   _entry("ENV K", "env_k"), RETURN]]),
+    "THRESH": Menu("THRESH", [[_entry("THRESH TH", "thr_th"), _entry("THRESH K", "thr_k"),
                                _toggle("MODE FIT", "mode_fit"), RETURN]]),
-    "RMS": Menu("RMS", [[_entry("RMS TH"), _entry("RMS K"), RETURN]]),
-    "PEAK RMS": Menu("PEAK RMS", [[_entry("PK RMS TH"), _entry("PK RMS K"), RETURN]]),
-    "NOTCH": Menu("NOTCH", [[_entry("NOTCH TH"),
+    "RMS": Menu("RMS", [[_entry("RMS TH", "rms_th"), _entry("RMS K", "rms_k"), RETURN]]),
+    "PEAK RMS": Menu("PEAK RMS", [[_entry("PK RMS TH", "prm_th"), _entry("PK RMS K", "prm_k"), RETURN]]),
+    "NOTCH": Menu("NOTCH", [[_entry("NOTCH TH", "notch_th"),
                              _toggle("PEAK\nBOTTOM", "notch_side", ("PEAK", "BOTTOM")), RETURN]]),
     "SMSR": Menu("SMSR", [[_toggle("SMSR MODE", "smsr_mode", ("1", "2")),
                            _entry("SMSR MASK"), RETURN]]),
-    "POWER": Menu("POWER", [[_entry("PWR OFSET"), RETURN]]),
+    "POWER": Menu("POWER", [[_entry("PWR OFSET", "pwr_offset"), RETURN]]),
 }
 
+# Latched by the TRC? reply (commands.trace_mode_name).
 CALCULATE_MENU = Menu("CALCULATE C", [[
-    K("A-B→C"), K("B-A→C"), K("A-B(LIN)\n→C"), K("B-A(LIN)\n→C"), K("A+B(LIN)\n→C"), RETURN]])
+    K("A-B→C", active=("trace_mode_c", "A-B")), K("B-A→C", active=("trace_mode_c", "B-A")),
+    K("A-B(LIN)\n→C", active=("trace_mode_c", "A-B(LIN)")), K("B-A(LIN)\n→C", active=("trace_mode_c", "B-A(LIN)")),
+    K("A+B(LIN)\n→C", active=("trace_mode_c", "A+B(LIN)")), RETURN]])
 EFFECT_MENU = Menu("EFFECT C", [[
-    K("NORMALIZE\nC"), _entry("CURVE FIT\nC"), _entry("CURVE FIT\nPK C"), RETURN]])
+    K("NORMALIZE\nC", active=("trace_mode_c", "NORM")),
+    _entry("CURVE FIT\nC", "curve_fit_c", active=("trace_mode_c", "CRV FIT")),
+    _entry("CURVE FIT\nPK C", "curve_fit_pk_c", active=("trace_mode_c", "CRV PK")), RETURN]])
 
 SPLIT_MENU = Menu("SPLIT", [[
     _toggle("TRACE A", "split_a", ("UP", "LOW")), _toggle("TRACE B", "split_b", ("UP", "LOW")),
     _toggle("TRACE C", "split_c", ("UP", "LOW")), _toggle("UPPER\nHOLD", "upper_hold"),
     _toggle("LOWER\nHOLD", "lower_hold"), RETURN]])
-LABEL_MENU = Menu("LABEL", [[
-    K("→"), K("←"), K("INSERT"), K("DELETE"), K("ALL CLEAR"), K("ENTER"),
-    K("DONE", back=True), K("CANCEL", back=True)]])
 
 _LIST_KEY = _toggle("LBL LIST\nCONDTN", "memory_list", ("LBL", "CONDTN"))
+# The PC asks for the memory number in a pop-up; ENTER and CANCEL only go back (and close the list).
 SAVE_MENU = Menu("SAVE", [[
     _entry("SAVE\nA→MEM"), _entry("SAVE\nB→MEM"), _entry("SAVE\nC→MEM"), _LIST_KEY,
-    K("ENTER"), K("CANCEL"), RETURN]])
+    K("ENTER", back=True), K("CANCEL", back=True), RETURN]])
 RECALL_MENU = Menu("RECALL", [[
-    _entry("RECALL\nMEM→A"), _entry("RECALL\nMEM→B"), _entry("RECALL\nMEM→C"),
-    K("ENTER"), K("CANCEL"), RETURN]])
+    _entry("RECALL\nMEM→A"), _entry("RECALL\nMEM→B"), _entry("RECALL\nMEM→C"), _LIST_KEY,
+    K("ENTER", back=True), K("CANCEL", back=True), RETURN]])
+MEMORY_LIST_MENU = Menu("MEMORY LIST", [[_LIST_KEY, RETURN]])
 
 
 # ------------------------------------------------- menus that depend on the state
@@ -124,14 +126,17 @@ def trace_menu(active: str = "A") -> Menu:
 
 
 def analysis_menu(method: str = "ENVELOPE") -> Menu:
-    """[ANALYSIS] (5.1.10). PARAMETER opens the menu of the selected method."""
+    """[ANALYSIS] (5.1.10). PARAMETER opens the menu of the selected width method or ANALYSIS1 kind.
+    FP-LD, DFB-LD and LED have a parameter window instead (not in Phase 1): PARAMETER is greyed."""
     kind = "analysis_kind"
+    parameter = (K("PARAMETER", sub=PARAMETER_MENUS[method]) if method in PARAMETER_MENUS
+                 else _off("PARAMETER"))
     return Menu("ANALYSIS", [[
         _entry("SPEC WD", "spec_width_method", active=(kind, "SPEC WD")),
         _entry("ANALYSIS1", "analysis1", active=(kind, "ANALYSIS1")),
         _off("ANALYSIS2", value="analysis2"),
         _entry("SPEC THR", "spec_threshold"),
-        K("PARAMETER", sub=PARAMETER_MENUS[method]),
+        parameter,
         _toggle("AUTO\nANALYSIS", "auto_analysis"),
         K("ALL MKR\nCLEAR"), _off("SWITCH\nDISPLAY"),
     ]])
@@ -185,8 +190,7 @@ MENUS: dict[str, Menu] = {m.name: m for m in (
     # 5.1.8
     Menu("MARKER", [
         [_entry("MARKER"), _entry("MARKER\n→CENTER"), _entry("MARKER\n→REF LEVEL"),
-         K("SET\nMARKER 1&2"), _entry("SET MKR", sub=_number_dialog("SET MKR")),
-         _entry("CLR MKR", sub=_number_dialog("CLR MKR")), K("ALL MKR\nCLEAR")],
+         K("SET\nMARKER 1&2"), _entry("SET MKR"), _entry("CLR MKR"), K("ALL MKR\nCLEAR")],
         [_entry("LINE\nMARKER 1"), _entry("LINE\nMARKER 2"), _entry("LINE\nMARKER 3"),
          _entry("LINE\nMARKER 4"), _entry("MKR L1-L2\n→SPAN"),
          _toggle("SEARCH\nL1-L2", "search_l1l2"), K("LINE MKR\nCLEAR")],
@@ -201,8 +205,8 @@ MENUS: dict[str, Menu] = {m.name: m for m in (
         [_entry("PEAK\nSEARCH", active=("search_kind", "PEAK")),
          _entry("BOTTOM\nSEARCH", active=("search_kind", "BOTTOM")), _entry("NEXT\nSEARCH"),
          _entry("NEXT SRCH\nRIGHT"), _entry("NEXT SRCH\nLEFT"), K("SET\nMARKER 1&2"),
-         _entry("SET MKR", sub=_number_dialog("SET MKR"))],
-        [_entry("CLR MKR", sub=_number_dialog("CLR MKR")), K("ALL MKR\nCLEAR"),
+         _entry("SET MKR")],
+        [_entry("CLR MKR"), K("ALL MKR\nCLEAR"),
          _toggle("AUTO\nSEARCH", "auto_search"), None, None, None,
          _entry("MODE DIFF", "mode_diff")],
     ]),
@@ -212,11 +216,12 @@ MENUS: dict[str, Menu] = {m.name: m for m in (
     Menu("DISPLAY", [[
         K("NORMAL\nDISPLAY", active=("display_mode", "NORMAL")),
         K("SPLIT\nDISPLAY", active=("display_mode", "SPLIT"), sub=SPLIT_MENU),
-        _off("3D\nDISPLAY"), K("LABEL", sub=LABEL_MENU), _entry("NOISE MSK", "noise_mask"),
+        _off("3D\nDISPLAY"), K("LABEL"), _entry("NOISE MSK", "noise_mask"),
         _toggle("MASK LINE", "mask_line", ("VERT", "HRZN")), K("GRAPH\nCLEAR"),
     ]]),
     # 5.1.13
-    Menu("MEMORY", [[K("SAVE", sub=SAVE_MENU), K("RECALL", sub=RECALL_MENU), K("MEMORY\nLIST")]]),
+    Menu("MEMORY", [[K("SAVE", sub=SAVE_MENU), K("RECALL", sub=RECALL_MENU),
+                     K("MEMORY\nLIST", sub=MEMORY_LIST_MENU)]]),
 )}
 
 # Front-panel key groups of SPEC 3.2 that open a soft-key menu.

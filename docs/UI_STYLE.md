@@ -6,8 +6,8 @@ Style reference since step 2b (client request, Dec 2026): the look and layout of
 - No Yokogawa images, icons, logos or help text. Everything is drawn with Qt.
 - The reference screenshots stay on the PC (`reference/aq6370_ui_reference/`, git-ignored).
 
-Menus, dialogs, the FBG Report tab and the optional front panel keep the light theme of the
-O/E Land tunable laser UI (Rev B).
+Menus, dialogs and the FBG Report tab keep the light theme of the O/E Land tunable laser UI
+(Rev B). The optional front panel uses the analyzer page colours (since step 2c).
 
 ## Colours: light theme
 | Token | Hex | Use |
@@ -24,8 +24,8 @@ O/E Land tunable laser UI (Rev B).
 ## Colours: analyzer page
 | Token | Hex | Use |
 |---|---|---|
-| frame | #33386B | blue frame around screen, soft keys and function keys |
-| key | #5C62C4 | soft keys, function keys, RPT/SGL/STP |
+| frame | #33386B | blue frame around screen, soft keys and function keys; front panel background |
+| key | #5C62C4 | soft keys, function keys, RPT/SGL/STP, front panel keys and knob |
 | key-active | #0B0D38 | latched key (STOP when stopped, selected function key) |
 | state-on | #FF9A1F | highlighted state of a toggle key ("OFF ON") |
 | value | #FFE94A | values on keys and on the screen |
@@ -36,6 +36,7 @@ O/E Land tunable laser UI (Rev B).
   The active trace is highlighted in the trace status box.
 - Settings and axis values: black text in white boxes.
 - Markers white; line markers dashed #B9BEE8.
+- A trace loaded from a CSV file: #4FC3F7 (cyan), "FILE: name" at the top right of the upper graph.
 - Text: Consolas, 9-20 px, scales with the window.
 
 ## Fonts
@@ -57,7 +58,9 @@ Segoe UI 10 pt for UI, 9 pt for labels; Consolas for the screen, keys and log.
   Key shapes: pointed left edge = takes a value; corner mark = opens a sub-level.
 - Under the screen: compact function-key row (reflows when narrow). The same keys open with a
   right-click on the screen. Out-of-scope keys are greyed.
-- View > Show front panel: the full front panel in a dock on the right (off by default).
+- View > Show front panel: the full front panel in a dock on the right (off by default), in the
+  blue key style. Value box: yellow text on black. Keys outside Phase 1 are greyed. The keypad and
+  knob do not set values in this version (a soft key opens the value window).
 - View > Show log: log dock at the bottom (off by default).
 - Status bar: dot + "Status: CONNECTED / DISCONNECTED" | DEMO or GPIB0::address | last message.
 

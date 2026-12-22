@@ -7,6 +7,7 @@
 | 3 | FBG test report: same fields as AQ631xOPT V2? | Same fields (SPEC 3.4) |
 | 4 | Are FLOPPY / PROGRAM / ADVANCE / printer functions needed? | Not in Phase 1, keys shown disabled |
 | 5 | Light or dark window theme? | Light (Rev B), dark instrument screen |
+| 6 | FBG report: how did AQ631xOPT V2 get reflectivity (%) and loss (dB)? Are the gratings measured in reflection or in transmission? | Typed in by the user; center and FWHM from THRESH 3 dB on a reflection peak |
 
 Decided:
 - REF level position: match the analyzer, 2 divisions below the top in LOG scale — Maria 2026-12-16.

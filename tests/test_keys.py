@@ -4,15 +4,16 @@ import re
 
 import numpy as np
 import pytest
-from helpers import wait_until
+from helpers import press, wait_until
 from PySide6.QtWidgets import QDialogButtonBox
 
 from aq6317.instrument import commands as c
 from aq6317.ui import key_actions as ka
-from aq6317.ui import main_window, value_entry
-from aq6317.ui.menus import MENUS, PULSE_MENU, NOT_IN_VERSION, walk
+from aq6317.ui import value_entry
+from aq6317.ui.menus import MENUS, NOT_IN_VERSION, PARAMETER_MENUS, PULSE_MENU, trace_menu, walk
 
-WIRED_MENUS = ("CENTER", "SPAN", "LEVEL", "SETUP")
+WIRED_MENUS = ("CENTER", "SPAN", "LEVEL", "SETUP", "MARKER", "PEAK SEARCH", "ANALYSIS", "TRACE", "DISPLAY", "MEMORY")
+TRACE_MENUS = [trace_menu(t) for t in "ABC"]                      # TRACE page 1 follows the active trace
 
 
 def all_keys(menu):
@@ -21,7 +22,8 @@ def all_keys(menu):
 
 # ------------------------------------------------------------------- the table
 def test_every_wired_key_exists_and_is_enabled():
-    keys = {(m, k.label): k for name in MENUS for m, k in all_keys(MENUS[name])}
+    menus = [*MENUS.values(), *PARAMETER_MENUS.values(), *TRACE_MENUS]   # one PARAMETER menu at a time
+    keys = {(m, k.label): k for menu in menus for m, k in all_keys(menu)}
     for (menu, label), action in ka.ACTIONS.items():
         assert (menu, label) in keys, (menu, label)
         assert keys[(menu, label)].phase1, (menu, label)
@@ -29,15 +31,19 @@ def test_every_wired_key_exists_and_is_enabled():
 
 def test_every_phase1_key_of_the_five_menus_is_wired_or_listed():
     """What is left for step 5 is named here, so nothing is forgotten silently."""
-    left = {("SWEEP", "SWEEP\nMKR L1-L2")}                       # needs line markers (step 5)
-    navigation = {"RETURN", "MORE"}
-    for name in ("SWEEP", *WIRED_MENUS):
-        for menu, key in all_keys(MENUS[name]):
+    left: set[tuple[str, str]] = set()
+    navigation = {"RETURN", "MORE", "PARAMETER", "CALCULATE\nC", "EFFECT\nC"}
+    for top in [*(MENUS[name] for name in ("SWEEP", *WIRED_MENUS)), *TRACE_MENUS]:
+        for menu, key in all_keys(top):
             if not key.phase1 or key.label in navigation:
                 continue
             wired = (menu, key.label) in ka.ACTIONS or (menu == "SWEEP" and key.label in
                                                           ("AUTO", "REPEAT", "SINGLE", "STOP"))
             assert wired or (menu, key.label) in left, (menu, key.label)
+    for menu in PARAMETER_MENUS.values():
+        for name, key in all_keys(menu):
+            if key.phase1 and not key.back and name != "SMSR":        # SMSR cannot be chosen (VERIFY)
+                assert (name, key.label) in ka.ACTIONS, (name, key.label)
     pulse = [k.label for k in PULSE_MENU.pages[0] if not k.phase1]
     assert pulse == ["PEAK HOLD\nMODE"]                          # reply of PLMOD? is not clear (VERIFY)
 
@@ -101,32 +107,6 @@ def test_linear_level_dialog(qapp):
 
 
 # --------------------------------------------------------------------- window
-@pytest.fixture
-def win(qapp, window, monkeypatch):
-    """Connected window; the dialogs answer with `win.answers` instead of waiting for a click."""
-    window.answers = {}
-    window.asked = []
-    for name in ("ask_number", "ask_linear_level", "ask_choice"):
-        def fake(*args, _name=name):
-            window.asked.append((_name, args[1:]))
-            return window.answers.get(_name)
-        monkeypatch.setattr(value_entry, name, fake)
-    window.actions_by_name["Connect"].trigger()
-    wait_until(qapp, lambda: window.is_connected and window.display.curves["A"].getData()[0] is not None)
-    return window
-
-
-def press(win, menu, label):
-    win.open_menu(menu)
-    for _ in range(3):
-        for b in win.softkeys.buttons:
-            if b.property("key_label") == label:
-                b.click()
-                return
-        win.softkeys.more.click()
-    raise AssertionError(f"{label} not found in {menu}")
-
-
 def log_has(win, text):
     return text in win.log_view.toPlainText()
 
@@ -236,10 +216,13 @@ def test_linear_scale(qapp, win):
 def test_peak_to_center_ref_and_span(qapp, win):
     win.answers["ask_number"] = 1548.0
     press(win, "CENTER", "CENTER")
+    wait_until(qapp, lambda: win.display.condition_labels["CENTER"].text() == "1548.00nm")
     win.display.sweep_buttons["SGL"].click()
-    wait_until(qapp, lambda: win.display.condition_labels["CENTER"].text() == "1548.00nm"
-               and not win.display.sweep_buttons["SGL"].isChecked() and win.state.sweep_state == "STOP")
-    wait_until(qapp, lambda: np.nanmax(win.display.curves["A"].getData()[1]) > -30)
+    # Wait for the data of this sweep (it starts at 1543 nm): a code sent during the sweep acts at
+    # once, on the half-swept trace, like on the real analyzer.
+    wait_until(qapp, lambda: abs(win.display.curves["A"].getData()[0][0] - 1543.0) < 0.005
+               and win.state.sweep_state == "STOP")
+    assert np.nanmax(win.display.curves["A"].getData()[1]) > -30
     press(win, "CENTER", "PEAK\n→CENTER")
     wait_until(qapp, lambda: win.display.condition_labels["CENTER"].text() == "1550.00nm")
     press(win, "LEVEL", "PEAK\n→REF LEVEL")

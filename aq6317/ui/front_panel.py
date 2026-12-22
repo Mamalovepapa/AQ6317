@@ -2,11 +2,15 @@
 
 FUNCTION section layout: manual 5.1 figure (p. 5-3). Keys outside Phase 1
 (SPEC 3.3) are shown disabled with the tooltip "Not in this version".
+Colours: the blue keys of the analyzer page (UI_STYLE.md, "#frontPanel" in style.qss).
+The keypad and knob are not used to set values in this version: a soft key opens the
+value pop-up (value_entry.py) instead.
 """
 
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import (
     QButtonGroup, QDial, QGridLayout, QHBoxLayout, QLineEdit, QPushButton, QSizePolicy,
     QVBoxLayout, QWidget,
@@ -34,6 +38,19 @@ OUT_OF_SCOPE = set(OUT_OF_SCOPE_KEYS)
 
 KEY_H = 30      # height of every normal key, so all rows line up
 GAP = 6         # gap between keys
+
+# The style sheet cannot colour a QDial, so the knob gets the key colours by palette.
+KNOB_COLOURS = {
+    QPalette.ColorRole.Button: "#5C62C4",      # knob face (key)
+    QPalette.ColorRole.Window: "#33386B",      # around it (frame)
+    QPalette.ColorRole.Light: "#8E93DC",
+    QPalette.ColorRole.Midlight: "#8E93DC",
+    QPalette.ColorRole.Mid: "#454A86",
+    QPalette.ColorRole.Dark: "#0B0D38",
+    QPalette.ColorRole.Shadow: "#0B0D38",
+    QPalette.ColorRole.WindowText: "#C5C9F2",  # notches
+    QPalette.ColorRole.Highlight: "#FFE94A",
+}
 
 
 def _key(text: str, role: str, height: int = KEY_H) -> QPushButton:
@@ -124,6 +141,10 @@ class FrontPanel(QWidget):
         self.knob.setNotchesVisible(True)
         self.knob.setFixedSize(2 * KEY_H + GAP, 2 * KEY_H + GAP)
         self.knob.setToolTip("Rotary knob")
+        palette = self.knob.palette()
+        for role, colour in KNOB_COLOURS.items():
+            palette.setColor(role, QColor(colour))
+        self.knob.setPalette(palette)
         g.addWidget(self.knob, 0, 0, 2, 2, Qt.AlignmentFlag.AlignCenter)
 
         for col, name in ((2, "▲"), (3, "▼")):

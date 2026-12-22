@@ -90,6 +90,10 @@ program end / optical output setup done), bit 2 WARN (`WARN?` gives the number),
 (command data error), bit 4 = 0, bit 5 BUFOVR (input > 512 bytes), bit 6 RQS, bit 7 = 0.
 If the mask includes bit 6, RQS is never set.
 
+A query the analyzer cannot answer (a marker that is not set, `ANA?` with no result) gets no
+reply, and the simulator also sets CMDERR. The program reports that once, as "no reply", and
+drops that CMDERR bit (the other bits stay). VERIFY on the analyzer whether it sets CMDERR there.
+
 ## Center / span ([CENTER], [SPAN], Table 9-2 2/36)
 | Code | Parameter | Meaning | Page | Status |
 |---|---|---|---|---|
@@ -153,7 +157,7 @@ Sub-scale codes on LEVEL page 2/2 (`SLOG`, `SLIN`, `SKM`, `SPS`, `LOFST`, `LOFSK
 | `MKCL` | – | clear moving marker, fixed markers and marker values | 9-11 | MANUAL |
 | `L1MK****.***` `L2MK****.***` | 0.000–2350.000 nm | wavelength line markers 1/2 | 9-11 | MANUAL (queries `L1MK?` `L2MK?` USED) |
 | `L3DBM****.**` `L4DBM****.**` | −150.00 to 40.00 dBm | level line markers 3/4 in LOG scale | 9-12 | MANUAL (queries `L3MK?` `L4MK?` USED) |
-| `L3LN*.***E±**` `L4LN*.***E±**` | 0 to 1.360E+02 | level line markers 3/4 in LIN scale | 9-12 | MANUAL |
+| `L3LN*.***E±**` `L4LN*.***E±**` | 0 to 1.360E+02 | level line markers 3/4 in LIN scale. Not used: see VERIFY below | 9-12 | VERIFY |
 | `SP=LM` | – | L1–L2 → sweep span | 9-12 | MANUAL |
 | `SRLMK*` | 1 / 0 | peak search / analysis between L1 and L2. Query `SRLMK?` | 9-12 | MANUAL |
 | `LMKCL` | – | clear line markers | 9-12 | MANUAL |
@@ -162,6 +166,13 @@ Sub-scale codes on LEVEL page 2/2 (`SLOG`, `SLIN`, `SKM`, `SPS`, `LOFST`, `LOFSK
 | `FIG*` | 0 = 1 digit, 1 = 2 digits, 2 = 3 digits | marker level decimals (LVL DIGIT). Query `FIG?` | 9-12 | MANUAL |
 | `MKRUP*` | 0 / 1 | marker auto update. Query `MKRUP?` | 9-12 | MANUAL |
 | `MKUNT*` | 0 nm, 1 THz | marker unit. Query `MKUNT?` | 9-12 | MANUAL |
+
+**VERIFY — markers that are not set:** the manual does not say what `MKR?`, `MKR?n` and `L1MK?`…`L4MK?`
+answer when that marker is off. The program asks only for markers it has set itself, so markers
+placed on the analyzer before connecting are not shown. Test: `MKCL`, then `MKR?`.
+
+**VERIFY — `L3LN` / `L4LN` unit:** "0 to 1.360E±02" has no unit. LINE MARKER 3 and 4 can be set in
+LOG scale only until this is tested.
 
 `L3DB`/`L4DB` (SUBLOG), `FMKR`, `L1FMK`, `L2FMK` (THz) and `MKRPRT` (printer) are not in Phase 1.
 
@@ -174,6 +185,9 @@ Sub-scale codes on LEVEL page 2/2 (`SLOG`, `SLIN`, `SKM`, `SPS`, `LOFST`, `LOFSK
 | `MSRL` | – | next search left. Spelling **confirmed as printed** in Table 9-2 (9-13). It does not follow the `NSR`/`NSRR` pattern, so test it first on hardware (CMDERR bit 3 / no marker move = wrong) | 9-13 | MANUAL |
 | `ATSR*` | 1 / 0 | auto search. Query `ATSR?` | 9-13 | MANUAL |
 | `MODIF**.**` | 0.01–50.00 dB | mode difference (MODE DIFF). Query `MODIF?` | 9-13 | MANUAL |
+
+`NSRR`/`MSRL`: p. 9-13 says the *largest* peak on that side, p. 5-40 only "the peak on the right". The
+simulator follows p. 9-13. Test on hardware with three or more peaks (it could be the nearest one).
 
 ## Analysis ([ANALYSIS], Table 9-2 10/36–17/36)
 | Code | Parameter | Meaning | Page | Status |
@@ -208,6 +222,28 @@ in µW). The BASE LVL key is greyed until this is tested: set REF to 10 µW, sen
 
 **VERIFY — PKHLD reply:** `PLMOD?` is printed as "2+hold time". Not clear if 100 ms gives `102`
 or `2100`. The PEAK HOLD MODE key is greyed until tested: send `PLS`, `PKHLD100`, `PLMOD?`.
+
+**Spectral width notes (step 5, part 3a):** the manual does not say what `ANA?` answers before any
+analysis or after a failed one, so the program asks it only right after a measurement that did not
+set WARN or CMDERR. The number-of-modes field is shown only for ENVELOPE, THRESH and PK RMS, as in
+the manual; what the analyzer sends there for RMS is not known (the simulator sends 0). `RMSTH`,
+`PRMTH`, `NCHTH` are read back with one decimal (`**.*`), so SPEC THR for these methods is rounded
+to 0.1 dB, although p. 5-48 says 0.01 dB steps. Check on hardware (TEST_CHECKLIST R15, R16).
+
+**Trace notes (step 5, part 4):** `TRC?` gives the mode only. After A-B, B-A and NORMALIZE the
+data of C is in dB; in LIN scale `LDATC` is taken to be a ratio (VERIFY, R20). The curve fit limit
+(`CVFTC**`, `CVPKC**`) is read as "dB below the highest point" (p. 5-164 says "spectrum limit value";
+VERIFY). The manual says the NORMALIZE result is shown when the sweep has ended; the simulator also
+applies it at once to the data C has (VERIFY). The sub-scale codes stay out of Phase 1, so the PC scales
+the sub-scale itself.
+
+**ANALYSIS1 notes (step 5, part 3b):** FP-LD, DFB-LD and LED use the settings of their parameter
+windows (`FPLD`, `DFBLD`, `LED` codes, p. 9-22), which the PC does not change in Phase 1; the
+simulator uses the defaults printed on p. 5-59. POWER with SEARCH L1-L2 also sets line marker 3 on
+the analyzer (p. 5-44); the program does not show that line. Ri in the power formula is the "effective
+resolution" stored in the analyzer; the simulator uses 1.064 x the resolution (the width of a flat
+filter that passes as much power as its Gaussian one), so a −5 dBm laser reads −5.00 dBm. What `ANA?` answers after an AUTO
+ANALYSIS that found nothing is not known (TEST_CHECKLIST R18).
 
 **VERIFY — SMSR execution:** Table 9-2 (9-16) gives no execute code on the "(SMSR)" row
 (only the talker column says "None"), and `SMSR*` is described as "sets the reference".
@@ -246,11 +282,36 @@ ask the user. (`DFBAN` also returns an SMSR value in its `ANA?` reply.)
 
 `3D`, `ANGL`, `3DRCL`, `ZSCL`, `MEM` (3-D display) are not in Phase 1 (SPEC 3.3).
 
+**Display notes (step 5, part 5):** The label editor keys move a cursor on the analyzer's own screen
+and have no codes: the PC edits the text in a pop-up and sends one `LBL'text'`; an empty text sends
+`LBLCL`. The PC allows printable ASCII only, up to 50 characters, without `'` and comma (they would end
+the text or the command). The manual calls the `LBL?` reply "character string on display" and gives
+no format: the driver takes off quotes and trailing spaces (VERIFY, TEST_CHECKLIST R21).
+UPPER / LOWER HOLD make the traces of that side FIX (p. 5-89). The manual does not say whether they get
+their old mode back when the hold ends; the simulator gives it back (VERIFY, R22). It is also not known
+whether `UHLD1` works in NORMAL display, or whether `SPLIT` sent again while split ends the holds. The
+PC sends neither: the hold keys are in the split menu, and SPLIT DISPLAY pressed while split only opens
+that menu. A new trace side ends the holds with WARNING (p. 5-89). The driver reads the status byte right
+after `ULTRx`, `UHLD`, `LHLD`, `NORMD` and `SPLIT`, so the warning shows at once, not at the next sweep.
+NOISE MSK is a screen function (p. 5-88). Whether `LDATA` is masked too is not known (VERIFY, R23). The
+PC masks the drawing itself, which gives the same picture either way.
+
 ## Memory ([MEMORY], Table 9-2 24/36)
 | Code | Parameter | Meaning | Page | Status |
 |---|---|---|---|---|
 | `SAVEA**` `SAVEB**` `SAVEC**` | 0–31 | save trace to memory | 9-28 | MANUAL |
 | `RCLA**` `RCLB**` `RCLC**` | 0–31 | recall memory to trace A / B / C (`RCLC` confirmed) | 9-28 | MANUAL |
+
+**Memory notes (step 5, part 6):** There is no query for the memories, so the driver checks the
+status byte right after `SAVEx` / `RCLx`. Recalling a memory that holds no waveform gives WARNING
+(error 107 "Unsuitable memory number" in the warning list); the PC then says so and leaves the trace as it
+is. The manual does not say which mode a recalled trace gets. The simulator makes it FIX, and the
+PC shows what `TRx?` reports (VERIFY, TEST_CHECKLIST R24). A recalled A or B is used again by
+CALCULATE C (p. 5-82). Whether recalled trace C data is dB or dBm is known only for memories the PC
+saved itself; other memories are taken as dBm (VERIFY, R24). The memory list window, LBL LIST CONDTN
+and the memory list keys have no codes: the PC lists the memories it saved since it connected
+(`ui/memory_list.py`). `LMEM` / `WMEM` could read a memory's data, but what they answer for an empty
+memory is not known, so Phase 1 does not use them (R25).
 
 ## Data output (talker, Table 9-2 34/36–35/36, Table 9-4)
 | Code | Meaning | Page | Status |
@@ -496,9 +557,10 @@ Parameter menus (each ends with RETURN, which is navigation only):
 |---|---|---|
 | 1 | SAVE (opens save menu) | — |
 | 2 | RECALL (opens recall menu) | — |
-| 3 | MEMORY LIST | — no code (on-screen list) |
+| 3 | MEMORY LIST (opens the list menu) | — no code (on-screen list) |
 | save menu | SAVE A→MEM, SAVE B→MEM, SAVE C→MEM, LBL LIST CONDTN, ENTER, CANCEL, RETURN | `SAVEA**`, `SAVEB**`, `SAVEC**` (0–31), — (list view), —, —, — |
-| recall menu | RECALL MEM→A, RECALL MEM→B, RECALL MEM→C, ENTER, CANCEL, RETURN | `RCLA**`, `RCLB**`, `RCLC**` (0–31), —, —, — |
+| recall menu | RECALL MEM→A, RECALL MEM→B, RECALL MEM→C, LBL LIST CONDTN, ENTER, CANCEL, RETURN (p. 5-98) | `RCLA**`, `RCLB**`, `RCLC**` (0–31), — (list view), —, —, — |
+| list menu | LBL LIST CONDTN, RETURN (p. 5-99) | — (list view), — |
 
 ### [LOCAL] (9.2.4, p. 9-4)
 | Key | Code |

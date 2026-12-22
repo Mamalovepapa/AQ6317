@@ -9,16 +9,19 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
+import traceback
 from pathlib import Path
 
-from PySide6.QtCore import QSettings, QTimer
+from PySide6.QtCore import QObject, QSettings, QTimer, Signal
 from PySide6.QtGui import QFont, QFontDatabase
 from PySide6.QtWidgets import QApplication
 
 STYLE_FILE = Path(__file__).parent / "ui" / "style.qss"
 ICON_DIR = Path(__file__).parent / "ui" / "icons"
-WINDOWS_FONTS = Path("/mnt/c/Windows/Fonts")   # only used when run under WSL for screenshots
+# Only used when Qt has no system fonts: under WSL, and in Qt's "offscreen" mode on Windows (tests).
+FONT_FOLDERS = (Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts", Path("/mnt/c/Windows/Fonts"))
 
 
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
@@ -34,12 +37,15 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
 
 
 def _ensure_fonts() -> None:
-    """Segoe UI / Consolas come with Windows. Under WSL, borrow them from the Windows folder."""
-    families = set(QFontDatabase.families())
-    if "Segoe UI" in families or not WINDOWS_FONTS.is_dir():
+    """Segoe UI / Consolas come with Windows. Where Qt does not see them (WSL, or the offscreen
+    mode the tests use on Windows), load them from the Windows font folder."""
+    if "Segoe UI" in set(QFontDatabase.families()):
+        return
+    folder = next((f for f in FONT_FOLDERS if f.is_dir()), None)
+    if folder is None:
         return
     for name in ("segoeui.ttf", "segoeuib.ttf", "seguisb.ttf", "consola.ttf", "consolab.ttf"):
-        f = WINDOWS_FONTS / name
+        f = folder / name
         if f.is_file():
             QFontDatabase.addApplicationFont(str(f))
 
@@ -47,6 +53,37 @@ def _ensure_fonts() -> None:
 def load_stylesheet() -> str:
     """Read style.qss and point its icon urls at the icon folder."""
     return STYLE_FILE.read_text(encoding="utf-8").replace("@ICONS@", ICON_DIR.as_posix())
+
+
+class ErrorRelay(QObject):
+    """Unexpected Python errors go to the window's log in red (CLAUDE.md: never swallow errors).
+    The .exe has no console, so without this they would be lost. The signal carries them to the
+    UI thread from whichever thread they happen in."""
+    raised = Signal(str, str)                 # one line, full traceback
+
+    def __init__(self, window) -> None:
+        super().__init__(window)
+        self.raised.connect(self._show)
+        self._window = window
+        self._previous = sys.excepthook
+
+    def install(self) -> None:
+        sys.excepthook = self.hook
+
+    def uninstall(self) -> None:
+        if sys.excepthook == self.hook:
+            sys.excepthook = self._previous
+
+    def hook(self, kind, value, tb) -> None:
+        if sys.stderr is not None:            # a console (python -m aq6317.app): print it there too
+            self._previous(kind, value, tb)
+        self.raised.emit(f"Unexpected error: {kind.__name__}: {value}",
+                         "".join(traceback.format_exception(kind, value, tb)).rstrip())
+
+    def _show(self, line: str, details: str) -> None:
+        self._window.log(line, error=True)
+        for text in details.splitlines():
+            self._window._append_log(text, error=True)
 
 
 def save_screenshot(window, path: str | Path) -> bool:
@@ -70,6 +107,7 @@ def main(argv: list[str] | None = None) -> int:
 
     # Screenshots always start from the defaults and change no saved settings.
     win = MainWindow(demo=demo, settings=None if args.screenshot else QSettings())
+    ErrorRelay(win).install()
     if args.size:
         w, h = (int(v) for v in args.size.lower().split("x"))
         win.resize(w, h)

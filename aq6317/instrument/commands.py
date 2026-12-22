@@ -8,6 +8,7 @@ tests/test_commands.py compares this file with that document. Codes marked VERIF
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass
 from typing import NamedTuple
 
@@ -228,9 +229,19 @@ MULTI_MARKER = Toggle("MLTMKR")
 MARKER_DIFFERENCE = Toggle("MKROS", ("OFFSET", "SPACING"))
 MARKER_DIGITS = Number("FIG", 0, 2, label="Level digits")                # 0 = 1 digit
 MARKER_AUTO_UPDATE = Toggle("MKRUP")
+MARKER_UNIT = Toggle("MKUNT", ("nm", "THz"))
+LEVEL_DECIMALS = {2: "LDTDIG2", 3: "LDTDIG3"}                            # decimals of level and marker data
+
+
+def fixed_marker_query(number: int) -> str:
+    """`MKR?***`: wavelength and level of fixed marker 1 to 200."""
+    return f"{MARKER_QUERY}{int(SET_FIXED_MARKER.check(number))}"
+
 
 # ----------------------------------------------------------------- peak search
 PEAK_SEARCH, BOTTOM_SEARCH = "PKSR", "BTSR"
+SEARCH_KIND_QUERY = "PKSR?"
+SEARCH_KINDS = {1: "PEAK", 0: "BOTTOM"}
 NEXT_SEARCH, NEXT_RIGHT, NEXT_LEFT = "NSR", "NSRR", "MSRL"               # MSRL: as printed
 AUTO_SEARCH = Toggle("ATSR")
 MODE_DIFFERENCE = Number("MODIF", 0.01, 50, 2, "dB", label="Mode difference")
@@ -242,21 +253,32 @@ WIDTH_ENVELOPE = Number("SWENV", 0.01, 50, 2, "dB", has_query=False)
 WIDTH_THRESHOLD = Number("SWTHR", 0.01, 50, 2, "dB", has_query=False)
 WIDTH_RMS = Number("SWRMS", 0.01, 50, 2, "dB", has_query=False)
 WIDTH_PEAK_RMS = Number("SWPRM", 0.01, 50, 2, "dB", has_query=False)
-ENVELOPE_TH1 = Number("ENVT1", 0.01, 50, 2, "dB")
-ENVELOPE_TH2 = Number("ENVT2", 0.01, 50, 2, "dB")
-ENVELOPE_K = Number("ENVK", 1, 10, 2)
-THRESHOLD_TH = Number("THRTH", 0.01, 50, 2, "dB")
-THRESHOLD_K = Number("THRK", 1, 10, 2)
-MODE_FIT = Toggle("MODFT")
-RMS_TH = Number("RMSTH", 0.01, 50, 1, "dB")
-RMS_K = Number("RMSK", 1, 10, 2)
-PEAK_RMS_TH = Number("PRMTH", 0.01, 50, 1, "dB")
-PEAK_RMS_K = Number("PRMK", 1, 10, 2)
-NOTCH_TH = Number("NCHTH", 0.01, 50, 1, "dB")
+ENVELOPE_TH1 = Number("ENVT1", 0.01, 50, 2, "dB", label="ENV TH1")
+ENVELOPE_TH2 = Number("ENVT2", 0.01, 50, 2, "dB", label="ENV TH2")
+ENVELOPE_K = Number("ENVK", 1, 10, 2, label="ENV K")
+THRESHOLD_TH = Number("THRTH", 0.01, 50, 2, "dB", label="THRESH TH")
+THRESHOLD_K = Number("THRK", 1, 10, 2, label="THRESH K")
+MODE_FIT = Toggle("MODFT")                                               # 1 = edges on the mode peaks
+RMS_TH = Number("RMSTH", 0.01, 50, 1, "dB", label="RMS TH")
+RMS_K = Number("RMSK", 1, 10, 2, label="RMS K")
+PEAK_RMS_TH = Number("PRMTH", 0.01, 50, 1, "dB", label="PK RMS TH")
+PEAK_RMS_K = Number("PRMK", 1, 10, 2, label="PK RMS K")
+NOTCH_TH = Number("NCHTH", 0.01, 50, 1, "dB", label="NOTCH TH")
 NOTCH_SIDE = Toggle("NCHMOD", ("PEAK", "BOTTOM"))
+# SPEC THR is the TH (envelope: TH1) of the selected method (p. 5-48): method -> (code that sets it
+# and measures, the setting it changes). NOTCH has no such code: NCHTH, then SW4.
+WIDTH_THRESHOLDS = {"ENVELOPE": (WIDTH_ENVELOPE, ENVELOPE_TH1), "THRESH": (WIDTH_THRESHOLD, THRESHOLD_TH),
+                    "RMS": (WIDTH_RMS, RMS_TH), "PEAK RMS": (WIDTH_PEAK_RMS, PEAK_RMS_TH),
+                    "NOTCH": (None, NOTCH_TH)}
+# The settings of each method's PARAMETER menu (p. 5-49 ... 5-52).
+WIDTH_PARAMETERS = {"ENVELOPE": (ENVELOPE_TH1, ENVELOPE_TH2, ENVELOPE_K),
+                    "THRESH": (THRESHOLD_TH, THRESHOLD_K, MODE_FIT), "RMS": (RMS_TH, RMS_K),
+                    "PEAK RMS": (PEAK_RMS_TH, PEAK_RMS_K), "NOTCH": (NOTCH_TH, NOTCH_SIDE)}
 SMSR_MASK = Number("SSMSK", 0, 99.99, 2, "nm")
 POWER, FP_LD, DFB_LD, LED = "PWR", "FPAN", "DFBAN", "LEDAN"
-POWER_OFFSET = Number("POFS", -10, 10, 2, "dB")
+# ANALYSIS1 choices of Phase 1: SMSR is left out (VERIFY), PMD is not in Phase 1.
+ANALYSIS1 = {"POWER": POWER, "FP-LD": FP_LD, "DFB-LD": DFB_LD, "LED": LED}
+POWER_OFFSET = Number("POFS", -10, 10, 2, "dB", label="PWR OFSET")
 AUTO_ANALYSIS = Toggle("ATANA")
 ANALYSIS_QUERY = "ANA?"
 
@@ -264,7 +286,7 @@ ANALYSIS_QUERY = "ANA?"
 TRACE_WRITE = {t: f"WRT{t}" for t in TRACES}
 TRACE_FIX = {t: f"FIX{t}" for t in TRACES}
 TRACE_HOLD = {"A": "MAXA", "B": "MINB"}
-ROLLING_AVERAGE = {t: Number(f"RAV{t}", 2, 100, label="Rolling average", has_query=False) for t in "AB"}
+ROLLING_AVERAGE = {t: Number(f"RAV{t}", 2, 100, label=f"ROLL AVG {t}", has_query=False) for t in "AB"}  # TR?
 TRACE_MODE_QUERY = {t: f"TR{t}?" for t in TRACES}
 TRACE_DISPLAY = {t: f"DSP{t}" for t in TRACES}
 TRACE_BLANK = {t: f"BLK{t}" for t in TRACES}
@@ -273,15 +295,43 @@ ACTIVE_TRACE = Number("ACTV", 0, 2, label="Active trace")                # 0 A, 
 CALCULATE_C = {"A-B": "A-BC", "B-A": "B-AC", "A-B(LIN)": "A-BCL", "B-A(LIN)": "B-ACL",
                "A+B(LIN)": "A+BCL"}
 NORMALIZE_C = "NORMC"
-CURVE_FIT_C = Number("CVFTC", 0, 99, 0, "dB", has_query=False)
-CURVE_FIT_PEAK_C = Number("CVPKC", 0, 99, 0, "dB", has_query=False)
+CURVE_FIT_C = Number("CVFTC", 0, 99, 0, "dB", label="CURVE FIT C", has_query=False)          # TRC? gives it
+CURVE_FIT_PEAK_C = Number("CVPKC", 0, 99, 0, "dB", label="CURVE FIT PK C", has_query=False)
 COPY_TRACE = {(src, dst): f"{dst}={src}" for src in TRACES for dst in TRACES if src != dst}
+# TRA? / TRB? / TRC? reply after each trace code (p. 9-23, 9-24); ROLL AVG and CURVE FIT add their number.
+TRACE_MODE_REPLY = {
+    **{code: 0 for code in TRACE_WRITE.values()}, **{code: 1 for code in TRACE_FIX.values()},
+    **{code: 2 for code in TRACE_HOLD.values()},
+    **{code: 2 + i for i, code in enumerate(CALCULATE_C.values())}, NORMALIZE_C: 7,
+}
+TRACE_NUMBER_BASE = {ROLLING_AVERAGE["A"].code: 3, ROLLING_AVERAGE["B"].code: 3,
+                     CURVE_FIT_C.code: 10, CURVE_FIT_PEAK_C.code: 110}
+RELATIVE_C = ("A-B", "B-A", "NORM")      # trace C in dB, not dBm: drawn against the sub-scale
+
+
+def trace_codes(trace: str) -> list[str]:
+    """The codes without a value that set the mode of one trace."""
+    codes = [TRACE_WRITE[trace], TRACE_FIX[trace]]
+    if trace in TRACE_HOLD:
+        codes.append(TRACE_HOLD[trace])
+    if trace == "C":
+        codes += [*CALCULATE_C.values(), NORMALIZE_C]
+    return codes
+
+
+def trace_numbers(trace: str) -> list[Number]:
+    """ROLL AVG (A, B) and CURVE FIT (C): a trace mode with a number."""
+    return [ROLLING_AVERAGE[trace]] if trace in ROLLING_AVERAGE else [CURVE_FIT_C, CURVE_FIT_PEAK_C]
 
 # ------------------------------------------------------------- display, memory
 DISPLAY_MODE = Choice("DISP?", {"NORMAL": "NORMD", "SPLIT": "SPLIT"}, {0: "NORMAL", 1: "SPLIT", 2: "3D"})
 SPLIT_POSITION = {t: Toggle(f"ULTR{t}", ("LOW", "UP")) for t in TRACES}
 UPPER_HOLD, LOWER_HOLD = Toggle("UHLD"), Toggle("LHLD")
 CLEAR_LABEL, CLEAR_GRAPH = "LBLCL", "CLR"
+LABEL_QUERY = "LBL?"                     # reply: the label text (p. 9-27)
+LABEL_MAX = 50
+_LABEL = "LBL"                             # LBL'text' (p. 9-27): built by label_code()
+LABEL_PATTERN = re.compile(rf"{_LABEL}'([^']*)'")      # for the simulator: one LBL'text' code
 NOISE_MASK = Number("NMSK", -100, 0, 0, "dBm", extra=(-999.0,), label="Noise mask")
 MASK_LINE = Toggle("MSKL", ("VERT", "HRZN"))
 SAVE_TRACE = {t: Number(f"SAVE{t}", 0, 31, label="Memory", has_query=False) for t in TRACES}
@@ -290,7 +340,22 @@ RECALL_TRACE = {t: Number(f"RCL{t}", 0, 31, label="Memory", has_query=False) for
 # Codes that run something and have no value: the driver's execute() accepts only these.
 ACTIONS = frozenset({
     PEAK_TO_CENTER, WIDTH_TO_SPAN, PEAK_TO_REF, LINEAR_SCALE, PULSE_LPF, PULSE_EXT_TRIGGER,
+    MARKER_TO_CENTER, MARKER_TO_REF, LINE_MARKERS_TO_SPAN,
+    PEAK_SEARCH, BOTTOM_SEARCH, NEXT_SEARCH, NEXT_RIGHT, NEXT_LEFT,
 })
+
+
+def label_code(text: str) -> str:
+    """`LBL'text'` (p. 9-27): at most 50 printable characters. A quote or a comma would end
+    the text or the command early, so they are refused (the screen editor has neither)."""
+    bad = sorted({ch for ch in text if not " " <= ch <= "~" or ch in "',"})
+    if bad:
+        raise RangeError("Label: these characters are not allowed: " + " ".join(repr(ch) for ch in bad))
+    if not text.strip():
+        raise RangeError("Label: empty (use LABEL CLEAR)")
+    if len(text) > LABEL_MAX:
+        raise RangeError(f"Label: {len(text)} characters, at most {LABEL_MAX}")
+    return f"{_LABEL}'{text}'"
 
 
 def trace_mode_name(trace: str, reply: int) -> str:
@@ -330,10 +395,12 @@ def definitions() -> list[object]:
         else:
             yield v
 
-    skip = {"SWEEP_STATES", "LINEAR_UNITS", "POWER_UNITS", "PULSE_REPLIES", "ACTIONS", "LINEAR_MIN_W",
-            "LINEAR_MAX_W", "STB_DT_RDY", "STB_DONE", "STB_WARN", "STB_CMDERR", "STB_BUFOVR", "STB_RQS"}
+    skip = {"SWEEP_STATES", "LINEAR_UNITS", "POWER_UNITS", "PULSE_REPLIES", "SEARCH_KINDS", "ACTIONS",
+            "WIDTH_THRESHOLDS", "WIDTH_PARAMETERS", "TRACE_MODE_REPLY", "TRACE_NUMBER_BASE", "LINEAR_MIN_W", "LINEAR_MAX_W",
+            "STB_DT_RDY", "STB_DONE", "STB_WARN", "STB_CMDERR", "STB_BUFOVR", "STB_RQS"}
     found = []
     for name, value in globals().items():
-        if name.isupper() and name not in skip and isinstance(value, (str, dict, Number, Toggle, Choice)):
+        if (name.isupper() and not name.startswith("_") and name not in skip
+                and isinstance(value, (str, dict, Number, Toggle, Choice))):
             found.extend(flatten(value))
     return found

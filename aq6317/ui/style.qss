@@ -42,6 +42,29 @@ QPushButton[role="barKey"]:checked, QPushButton[role="sweepButton"]:checked {
 }
 QPushButton[role="barKey"]:disabled { background: #454A86; color: #8388C4; border-color: #555AA0; }
 
+/* ---- front panel (View > Show front panel): same blue keys as the analyzer page ---- */
+#panelScroll, #panelScroll > QWidget > QWidget, #frontPanel { background: #33386B; }
+#frontPanel #card { background: #33386B; border: 1px solid #5C62C4; border-radius: 2px; }
+#frontPanel #cardTitle {
+    color: #C5C9F2; font-family: "Consolas"; font-size: 8pt; font-weight: 400;
+    border-bottom: 1px solid #5C62C4;
+}
+#frontPanel QPushButton {
+    background: #5C62C4; color: #FFFFFF; border: 1px solid #8E93DC; border-radius: 2px;
+    padding: 0; font-family: "Consolas"; font-size: 8pt; font-weight: 400;
+}
+#frontPanel QPushButton:hover    { background: #6D73D2; }
+#frontPanel QPushButton:pressed  { background: #0B0D38; }
+#frontPanel QPushButton:checked  { background: #0B0D38; border-color: #FFFFFF; }
+#frontPanel QPushButton:disabled { background: #454A86; color: #8388C4; border-color: #555AA0; }
+#frontPanel QPushButton[role="pad"] { font-size: 10pt; }
+#frontPanel QPushButton[role="sweep"], #frontPanel QPushButton[role="stop"] { color: #FFE94A; font-size: 9pt; }
+#frontPanel #entry {
+    background: #000000; color: #FFE94A; border: 1px solid #8E93DC; border-radius: 2px;
+    selection-background-color: #5C62C4;
+}
+#frontPanel QDial { background: #33386B; }
+
 /* ---- tabs ---- */
 QTabWidget::pane { border: none; }
 QTabBar::tab {
@@ -121,7 +144,6 @@ QComboBox QAbstractItemView {
 QDockWidget { font-size: 9pt; }
 QDockWidget::title { background: #E4EAF1; padding: 4px 8px; }
 QPlainTextEdit#log { font-family: "Consolas"; font-size: 9pt; background: #FFFFFF; border: 1px solid #C9D3DE; border-radius: 6px; padding: 2px 4px; }
-#panelScroll, #panelScroll > QWidget > QWidget { background: #F2F5F9; }
 
 /* ---- status bar ---- */
 QStatusBar { background: #FFFFFF; border-top: 1px solid #C9D3DE; }

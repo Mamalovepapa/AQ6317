@@ -19,11 +19,23 @@
 | 14 | DISPLAY split, label | shown |
 | 15 | MEMORY save/recall | trace restored |
 | 16 | Disabled keys | tooltip "Not in this version" |
-| 17 | Save CSV / PNG / FBG report | open correctly |
+| 17 | Save CSV / PNG / FBG report | open correctly (CSV in Excel, PNG in an image viewer, TXT in Notepad) |
+| 17a | Load CSV, not connected and connected | cyan FILE curve; offline the screen takes the file's range; nothing sent |
+| 17b | FBG report Measure on the FBG spectrum | center ≈ 1550.000 nm, FWHM ≈ 0.206 nm (0.20 nm widened by RES 0.05) |
 | 18 | 30-minute random use | no crash, no errors in log |
+| 19 | `dist\AQ6317\AQ6317.exe` copied to a PC (or folder) without Python | starts in < 5 s in demo mode, no console window; Save CSV / PNG and the FBG report work; Help > About shows the version |
+| 20 | `AQ6317.exe` in GPIB mode on a PC without a VISA driver | a clear message in the log, the program stays open |
 
+Items 19–20 on 2026-12-22 with the Windows build: start from a new folder with no Python on PATH
+4.4 s (first), 1.0–1.2 s (after), no console window; item 20 passed. The file functions of item 19
+still need one click-through by hand in the .exe; on Windows Python they pass in `tests/test_files.py`
+and in 30 minutes of random use (35,745 actions, slowest 0.47 s, no errors, 160 CSV files read back).
+
+Item 12 and the analysis functions are covered by `tests/test_analysis.py`, item 13 and the other
+trace functions by `tests/test_traces.py`, item 14 and the other display functions by
+`tests/test_display.py`, item 15 by `tests/test_memory.py`, and items 17–17b by `tests/test_files.py`.
 Items 2–8 are covered by automatic tests (`tests/test_keys.py`, `tests/test_worker.py`; item 8 with
-501 points). Random use was run for 90 s, not yet for the 30 minutes of item 18.
+501 points). Item 18: 30 minutes of random use on 2026-12-22 (38,539 actions, no exception).
 
 ## Real instrument (Phase 2)
 | # | Test | Pass when |
@@ -41,3 +53,17 @@ Items 2–8 are covered by automatic tests (`tests/test_keys.py`, `tests/test_wo
 | R11 | REPEAT for 10 minutes, `LDATA` read during the sweep | trace updates, no errors, sweep not disturbed |
 | R12 | SGL: log shows no "status byte did not report it" | status byte works with this adapter |
 | R13 | `BASL` unit and `PLMOD?` in PEAK HOLD (VERIFY in GPIB_COMMANDS.md) | answers noted, the two keys enabled |
+| R14 | `MKCL` then `MKR?`; `L3LN` unit; markers set on the analyzer (VERIFY in GPIB_COMMANDS.md) | answers noted |
+| R15 | SPEC WD each method on a laser or FBG: `SW1`, `THRTH?`, serial poll, `ANA?`; then a flat trace (no width) | widths as on the analyzer screen; with no width the WARN bit is set; note what `ANA?` answers then |
+| R16 | SPEC THR with NOTCH: `NCHTH3.0`, `SW4`, `ANA?` on a notch filter | notch width as on the screen (SW4 is the weakest mapping, see GPIB_COMMANDS.md) |
+| R17 | ANALYSIS1 POWER on a laser of known power (power meter); DFB-LD and FP-LD on real lasers | POWER within ±0.5 dB of the meter; SMSR, mode offset and mode count as on the analyzer screen |
+| R18 | AUTO ANALYSIS in SINGLE and in REPEAT; then a trace with nothing to analyze | result follows each sweep; note what `ANA?` answers after a failed auto analysis |
+| R19 | TRACE: `MAXA`, `RAVA10`, `A-BC`, `CVFTC20`, `B=A`, each followed by `TRA?`/`TRB?`/`TRC?` | replies 2, 13, 2, 30, 1 (p. 9-23, 9-24); C = A − B as on the screen |
+| R20 | `LDATC` after A-B and after NORMALIZE, in LOG and in LIN scale; CURVE FIT C on a laser line | note the format (dB? ratio in LIN?); does the curve fit use the limit below the peak, and does NORMALIZE wait for the next sweep? |
+| R21 | LABEL from the PC (`LBL'FBG lot 42'`), then `LBL?`; then a label typed on the analyzer with symbols, then `LBL?` | label in the top line of the analyzer screen; note the reply format (quotes? padded to 50?) and which symbols the editor offers |
+| R22 | `SPLIT`, `UHLD1`, `TRA?`, `UHLD0`, `TRA?`; `UHLD1`, then `RAVA10`, then `UHLD0`; `SPLIT` again while held, then `UHLD?`; `NORMD`, then `UHLD1` | note whether the trace mode comes back after the hold, whether a second `SPLIT` ends it, and what `UHLD1` does in NORMAL (WARN?) |
+| R23 | `NMSK-50` with `MSKL0`, then with `MSKL1`; `LDATA` each time | is the data masked too, or only the screen? Masked points: no data (−210 dBm) or the mask level? "NOI MSK" shown at the bottom |
+| R24 | `SAVEA5`, `RCLB5`, `TRB?`, `LDATB`; `RCLB` of an empty memory, then serial poll and `WARN?`; `A-BC`, `SAVEC6`, `WRTC`, `RCLC6`, `LDATC` | B = A and the `TRB?` reply (1 = FIX?); WARN set for the empty memory (warning 107?); recalled C in dB again? |
+| R25 | `LMEM5` and `WMEM5` for a full memory and for an empty one | same format as `LDATA` / `WDATA`? What comes back for an empty memory (count 0, no reply, CMDERR)? Needed before the PC can read the analyzer's own memory list |
+| R26 | FBG report Measure on a real grating (`THRK?`, `MODFT?`, `SWTHR3.00`, `ANA?`) | λc and Δλ match the analyzer's own SPEC WD THRESH 3 dB readout; on an older AQ6317, do `THRK?` / `MODFT?` answer? |
+| R27 | `*IDN?` on the unit that arrives; Model set to the other one in Connection settings | the reply's model is used and a warning names both; with no reply the chosen model is used |

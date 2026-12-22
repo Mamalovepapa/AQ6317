@@ -138,6 +138,48 @@ class LinearLevelDialog(QDialog):
         self.buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(ok)
 
 
+class TextDialog(QDialog):
+    """The label: up to 50 characters, checked with the label rules of commands.py.
+    An empty text clears the label."""
+
+    def __init__(self, title: str, current: str = "", parent: QWidget | None = None):
+        super().__init__(parent)
+        self.setWindowTitle(title)
+        self.value: str | None = None
+        self.edit = QLineEdit(current)
+        self.edit.setMaxLength(c.LABEL_MAX)
+        self.edit.setMinimumWidth(360)
+        self.edit.selectAll()
+        self.hint = QLabel(f"Up to {c.LABEL_MAX} characters, no ' or comma. Empty = clear the label.")
+        self.hint.setObjectName("entryHint")
+        self.problem = QLabel("")
+        self.problem.setStyleSheet("color: #D23A3A;")
+        self.problem.setWordWrap(True)
+        self.buttons = _buttons(self)
+        form = QFormLayout()
+        form.addRow("Label", self.edit)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 16, 16, 12)
+        layout.addLayout(form)
+        layout.addWidget(self.hint)
+        layout.addWidget(self.problem)
+        layout.addWidget(self.buttons)
+        self.edit.textChanged.connect(self._check)
+        self._check()
+
+    def _check(self) -> None:
+        text = self.edit.text()
+        self.value = None
+        try:
+            if text.strip():
+                c.label_code(text)
+            self.value = text if text.strip() else ""
+            self.problem.setText("")
+        except c.RangeError as e:
+            self.problem.setText(str(e))
+        self.buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(self.value is not None)
+
+
 class ChoiceDialog(QDialog):
     """A list of allowed values (resolution steps, sensitivity)."""
 
@@ -172,3 +214,9 @@ def ask_linear_level(parent: QWidget, title: str, current_w: float) -> float | N
 def ask_choice(parent: QWidget, title: str, label: str, names: list[str], current: str) -> str | None:
     dialog = ChoiceDialog(title, label, names, current, parent)
     return dialog.value if dialog.exec() else None
+
+
+def ask_text(parent: QWidget, title: str, current: str = "") -> str | None:
+    """None = cancelled; "" = clear the label."""
+    dialog = TextDialog(title, current, parent)
+    return dialog.value if dialog.exec() and dialog.value is not None else None

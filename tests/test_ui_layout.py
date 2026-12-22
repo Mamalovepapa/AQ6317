@@ -99,13 +99,13 @@ def test_menu_bar(window):
         "File", "Connect", "Disconnect", "Setting", "View", "Help"]
     file_menu = window.menuBar().actions()[0].menu()
     assert [a.text() for a in file_menu.actions() if a.text()] == [
-        "Save CSV", "Save PNG", "FBG Report", "Exit"]
+        "Save CSV...", "Save PNG...", "Load CSV...", "Clear loaded CSV", "FBG Report", "Exit"]
 
 
-def test_unfinished_menu_items_are_greyed(window):
+def test_only_what_cannot_be_used_now_is_greyed(window):
     state = {n: a.isEnabled() for n, a in window.actions_by_name.items()}
     assert [n for n, on in state.items() if not on] == [
-        "Save CSV", "Save PNG", "Disconnect"]           # Disconnect: nothing is connected
+        "Clear loaded CSV", "Disconnect"]               # nothing loaded, nothing connected
 
 
 def test_fbg_report_opens_from_the_file_menu(window):
@@ -149,12 +149,13 @@ def test_screen_text_follows_the_state(window):
     assert d.axis_labels["div"].text() == "1.00"
 
 
-def test_blank_soft_key_hides_the_trace(window):
-    window.open_menu("TRACE")
-    key = next(b for b in window.softkeys.buttons if b.property("key_label") == "DISPLAY A\nBLANK A")
-    key.click()
-    assert not window.display.curves["A"].isVisible()
-    assert window.display.trace_rows["A"].text().endswith("/BLK")
+def test_blank_soft_key_hides_the_trace(qapp, win):
+    """Since step 5 the key goes to the analyzer; the screen follows what DSPA? reports."""
+    from helpers import press, wait_until
+
+    press(win, "TRACE", "DISPLAY A\nBLANK A")
+    wait_until(qapp, lambda: win.display.trace_rows["A"].text().endswith("/BLK"))
+    assert not win.display.curves["A"].isVisible()
 
 
 # ---------------------------------------------------------- D/E. keys and panel
@@ -215,6 +216,36 @@ def test_front_panel_hidden_by_default_and_toggles(window, qapp):
     assert window.size() == MIN_SIZE
 
 
+def _key_colour(widget) -> str:
+    """Colour left of the centred text, inside the 1 px border."""
+    image = widget.grab().toImage()
+    return image.pixelColor(4, image.height() // 2).name().upper()
+
+
+def test_front_panel_uses_the_analyzer_key_colours(window, qapp):
+    """Step 2c: the front panel has the blue keys of the analyzer page (UI_STYLE.md)."""
+    window.actions_by_name["Show front panel"].trigger()
+    qapp.processEvents()
+    keys = window.front_panel.keys
+    keys["SPAN"].click()
+    qapp.processEvents()
+    assert _key_colour(keys["CENTER"]) == "#5C62C4"          # key
+    assert _key_colour(keys["SPAN"]) == "#0B0D38"            # selected function key
+    assert _key_colour(keys["FLOPPY"]) == "#454A86"          # not in this version
+    assert _key_colour(keys["7"]) == "#5C62C4"
+    assert _key_colour(keys["SWEEP:STOP"]) == "#5C62C4"
+    assert _key_colour(window.front_panel.entry) == "#000000"
+    assert window.key_bar.keys["SPAN"].isChecked()            # still in step with the key row
+
+
+def test_front_panel_keypad_says_how_to_type_a_value(window):
+    window.front_panel.keys["5"].click()
+    window.front_panel.keys["ENTER"].click()
+    text = window.log_view.toPlainText()
+    assert "[DATA] ENTER 5 — the keypad is not used in this version" in text
+    assert "PLAN step" not in text
+
+
 def test_sweep_buttons(window):
     assert list(window.display.sweep_buttons) == ["RPT", "SGL", "STP"]
     window.display.sweep_buttons["SGL"].click()
@@ -241,9 +272,9 @@ def test_long_message_does_not_widen_the_window(window, qapp):
 
 
 def test_softkey_press_is_logged(window):
-    window.open_menu("MARKER")                  # not wired before step 5
-    window.softkeys.buttons[0].click()
-    assert "[MARKER] <MARKER> — not wired yet" in window.log_view.toPlainText()
+    window.open_menu("MEMORY")                  # every Phase 1 key is wired: a name that is not
+    window.softkeys.soft_key_pressed.emit("MEMORY", "NO SUCH KEY")
+    assert "[MEMORY] <NO SUCH KEY> — not wired yet" in window.log_view.toPlainText()
 
 
 # --------------------------------------------------------------------- general
