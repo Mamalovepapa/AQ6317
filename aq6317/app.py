@@ -10,9 +10,10 @@ from __future__ import annotations
 
 import argparse
 import sys
+import traceback
 from pathlib import Path
 
-from PySide6.QtCore import QSettings, QTimer
+from PySide6.QtCore import QObject, QSettings, QTimer, Signal
 from PySide6.QtGui import QFont, QFontDatabase
 from PySide6.QtWidgets import QApplication
 
@@ -49,6 +50,37 @@ def load_stylesheet() -> str:
     return STYLE_FILE.read_text(encoding="utf-8").replace("@ICONS@", ICON_DIR.as_posix())
 
 
+class ErrorRelay(QObject):
+    """Unexpected Python errors go to the window's log in red (CLAUDE.md: never swallow errors).
+    The .exe has no console, so without this they would be lost. The signal carries them to the
+    UI thread from whichever thread they happen in."""
+    raised = Signal(str, str)                 # one line, full traceback
+
+    def __init__(self, window) -> None:
+        super().__init__(window)
+        self.raised.connect(self._show)
+        self._window = window
+        self._previous = sys.excepthook
+
+    def install(self) -> None:
+        sys.excepthook = self.hook
+
+    def uninstall(self) -> None:
+        if sys.excepthook == self.hook:
+            sys.excepthook = self._previous
+
+    def hook(self, kind, value, tb) -> None:
+        if sys.stderr is not None:            # a console (python -m aq6317.app): print it there too
+            self._previous(kind, value, tb)
+        self.raised.emit(f"Unexpected error: {kind.__name__}: {value}",
+                         "".join(traceback.format_exception(kind, value, tb)).rstrip())
+
+    def _show(self, line: str, details: str) -> None:
+        self._window.log(line, error=True)
+        for text in details.splitlines():
+            self._window._append_log(text, error=True)
+
+
 def save_screenshot(window, path: str | Path) -> bool:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -70,6 +102,7 @@ def main(argv: list[str] | None = None) -> int:
 
     # Screenshots always start from the defaults and change no saved settings.
     win = MainWindow(demo=demo, settings=None if args.screenshot else QSettings())
+    ErrorRelay(win).install()
     if args.size:
         w, h = (int(v) for v in args.size.lower().split("x"))
         win.resize(w, h)

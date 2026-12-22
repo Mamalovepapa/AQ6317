@@ -68,12 +68,15 @@ _WIDTH_HEADERS = {"ENVELOPE": "SEEN", "THRESH": "SWTH", "RMS": "SWRM", "PEAK RMS
 _CODES_WITH_DIGIT = [d for d in _STORED if d.code[-1].isdigit()]          # ENVT1, ENVT2
 _ANALYSIS1_HEADERS = {"FP-LD": "FPLD", "DFB-LD": "DFB", "LED": "LED"}
 # Default parameters of the FP-LD, DFB-LD and LED windows (p. 5-59); the PC does not change them (Phase 1).
-_FP_LD = {"PRMTH": 20.0, "PRMK": 2.0}                 # SPEC WIDTH and MEAN WL: PK RMS 20 dB, K 2.00
-_FP_LD_MODES = {"PRMTH": 20.0, "PRMK": 1.0}           # MODE NO.: PK RMS 20 dB
-_DFB_LD = {"THRTH": 20.0, "THRK": 1.0, "MODFT": 0}    # X dB WIDTH: THRESH 20 dB, MODE FIT OFF
-_DFB_LD_MASK = 0.0                                     # SMSR1, mask ±0.00 nm
-_LED_WIDTH = {"THRTH": 3.0, "THRK": 1.0, "MODFT": 0}   # SPEC WIDTH: THRESH 3 dB
-_LED_MEAN = {"RMSTH": 20.0, "RMSK": 2.0}               # MEAN WL: RMS 20 dB
+# Keyed by code, like the analyzer's own settings in Simulator._values (spectral_width() reads both).
+_FP_LD = {c.PEAK_RMS_TH.code: 20.0, c.PEAK_RMS_K.code: 2.0}        # SPEC WIDTH and MEAN WL: PK RMS 20 dB, K 2.00
+_FP_LD_MODES = {c.PEAK_RMS_TH.code: 20.0, c.PEAK_RMS_K.code: 1.0}  # MODE NO.: PK RMS 20 dB
+_DFB_LD = {c.THRESHOLD_TH.code: 20.0, c.THRESHOLD_K.code: 1.0,     # X dB WIDTH: THRESH 20 dB, MODE FIT OFF
+           c.MODE_FIT.code: 0}
+_DFB_LD_MASK = 0.0                                                 # SMSR1, mask ±0.00 nm
+_LED_WIDTH = {c.THRESHOLD_TH.code: 3.0, c.THRESHOLD_K.code: 1.0,   # SPEC WIDTH: THRESH 3 dB
+              c.MODE_FIT.code: 0}
+_LED_MEAN = {c.RMS_TH.code: 20.0, c.RMS_K.code: 2.0}               # MEAN WL: RMS 20 dB
 _WINDOW_MODE_DIFF = 3.0
 # Ri of the power formula (p. 5-45) is the "effective resolution": the width of a flat filter that
 # passes the same power. For the Gaussian filter of this simulator that is 1.064 x its FWHM.
@@ -221,7 +224,8 @@ def spectral_width(method: str, wl: np.ndarray, level: np.ndarray, setting: dict
     top = int(np.argmax(level))
     peaks = sorted(set(modes(level, mode_difference)) | {top})
     if method in ("RMS", "PEAK RMS"):
-        th, k = (setting["RMSTH"], setting["RMSK"]) if method == "RMS" else (setting["PRMTH"], setting["PRMK"])
+        th_code, k_code = (c.RMS_TH, c.RMS_K) if method == "RMS" else (c.PEAK_RMS_TH, c.PEAK_RMS_K)
+        th, k = setting[th_code.code], setting[k_code.code]
         limit = level[top] - th
         use = np.flatnonzero(level >= limit) if method == "RMS" else np.array([i for i in peaks if level[i] >= limit])
         power, w = 10 ** (level[use] / 10), wl[use]
@@ -229,9 +233,9 @@ def spectral_width(method: str, wl: np.ndarray, level: np.ndarray, setting: dict
         sigma = float(np.sqrt((power * (w - mean) ** 2).sum() / power.sum()))
         return mean, k * sigma, len(use) if method == "PEAK RMS" else 0
     if method == "THRESH":
-        k, threshold = setting["THRK"], level[top] - setting["THRTH"]
+        k, threshold = setting[c.THRESHOLD_K.code], level[top] - setting[c.THRESHOLD_TH.code]
         above = [i for i in peaks if level[i] >= threshold]
-        if len(above) >= 2 and setting["MODFT"]:
+        if len(above) >= 2 and setting[c.MODE_FIT.code]:
             edges = (float(wl[above[0]]), float(wl[above[-1]]))
         else:
             edges = _edges(wl, level, above[0], above[-1], threshold)
@@ -239,8 +243,8 @@ def spectral_width(method: str, wl: np.ndarray, level: np.ndarray, setting: dict
             return None
         count = sum(1 for i in peaks if wl[above[0]] <= wl[i] <= wl[above[-1]])
     elif method == "ENVELOPE":
-        k, threshold = setting["ENVK"], level[top] - setting["ENVT1"]
-        above = [i for i in peaks if level[i] >= level[top] - setting["ENVT2"]]
+        k, threshold = setting[c.ENVELOPE_K.code], level[top] - setting[c.ENVELOPE_TH1.code]
+        above = [i for i in peaks if level[i] >= level[top] - setting[c.ENVELOPE_TH2.code]]
         if len(above) <= 1:
             edges = _edges(wl, level, top, top, threshold)
             if edges is None:
