@@ -216,6 +216,36 @@ def test_front_panel_hidden_by_default_and_toggles(window, qapp):
     assert window.size() == MIN_SIZE
 
 
+def _key_colour(widget) -> str:
+    """Colour left of the centred text, inside the 1 px border."""
+    image = widget.grab().toImage()
+    return image.pixelColor(4, image.height() // 2).name().upper()
+
+
+def test_front_panel_uses_the_analyzer_key_colours(window, qapp):
+    """Step 2c: the front panel has the blue keys of the analyzer page (UI_STYLE.md)."""
+    window.actions_by_name["Show front panel"].trigger()
+    qapp.processEvents()
+    keys = window.front_panel.keys
+    keys["SPAN"].click()
+    qapp.processEvents()
+    assert _key_colour(keys["CENTER"]) == "#5C62C4"          # key
+    assert _key_colour(keys["SPAN"]) == "#0B0D38"            # selected function key
+    assert _key_colour(keys["FLOPPY"]) == "#454A86"          # not in this version
+    assert _key_colour(keys["7"]) == "#5C62C4"
+    assert _key_colour(keys["SWEEP:STOP"]) == "#5C62C4"
+    assert _key_colour(window.front_panel.entry) == "#000000"
+    assert window.key_bar.keys["SPAN"].isChecked()            # still in step with the key row
+
+
+def test_front_panel_keypad_says_how_to_type_a_value(window):
+    window.front_panel.keys["5"].click()
+    window.front_panel.keys["ENTER"].click()
+    text = window.log_view.toPlainText()
+    assert "[DATA] ENTER 5 — the keypad is not used in this version" in text
+    assert "PLAN step" not in text
+
+
 def test_sweep_buttons(window):
     assert list(window.display.sweep_buttons) == ["RPT", "SGL", "STP"]
     window.display.sweep_buttons["SGL"].click()

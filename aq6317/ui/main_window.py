@@ -45,7 +45,9 @@ from aq6317.ui.trace_list import TraceBook, TraceListDialog
 ERROR_COLOUR = "#D23A3A"
 OK_COLOUR = "#1E9E5A"
 IDLE_COLOUR = "#8A94A0"
-NOT_WIRED = "not wired yet (PLAN step 5)"
+NOT_WIRED = "not wired yet"
+KEYPAD_NOTE = ("the keypad is not used in this version. Press a soft key (for example "
+               "CENTER) to type a value")
 LATER = "Available in a later step"
 
 MIN_SIZE = QSize(640, 520)
@@ -213,7 +215,7 @@ class MainWindow(QMainWindow):
         self.key_bar.key_pressed.connect(self._on_function_key)
         self.front_panel.function_key_pressed.connect(self._on_function_key)
         self.front_panel.local_pressed.connect(lambda: self._on_function_key("LOCAL"))
-        self.front_panel.data_entry.connect(lambda text: self.log(f"[DATA] {text} — {NOT_WIRED}"))
+        self.front_panel.data_entry.connect(lambda text: self.log(f"[DATA] {text} — {KEYPAD_NOTE}"))
         for source in (self.front_panel.sweep_key_pressed, self.display.sweep_pressed):
             source.connect(self._on_sweep_key)
         self.display.menu_requested.connect(self._show_key_menu)
