@@ -64,6 +64,11 @@ class TraceBook:
         self.records[trace] = TraceRecord(start, stop, len(wl), state.resolution_nm, state.sensitivity,
                                           state.average, now, has_data, state.trace_mode[trace])
 
+    def data(self, trace: str) -> tuple[np.ndarray, np.ndarray] | None:
+        """(wavelength nm, level) of the trace as read from the analyzer; None = not read, or no data."""
+        record = self.records.get(trace)
+        return self._data.get(trace) if record is not None and record.has_data else None
+
     def clear(self) -> None:
         self.records.clear()
         self._data.clear()

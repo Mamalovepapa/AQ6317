@@ -40,6 +40,7 @@ class InstrumentWorker(QThread):
     warning = Signal(str)
     error = Signal(str)
     memory_done = Signal(str, str, int)          # "save_trace" / "recall_trace", trace, memory number
+    fbg_measured = Signal(object)                # driver.AnalysisResult of measure_fbg
 
     def __init__(self, parent=None, clock: Callable[[], float] = time.monotonic):
         super().__init__(parent)
@@ -52,8 +53,9 @@ class InstrumentWorker(QThread):
         self._shown: dict[str, bool] = {}        # traces to read after a sweep
 
     # ------------------------------------------------- called from the UI thread
-    def connect_instrument(self, transport: Transport, address: int, timeout_ms: int) -> None:
-        self._submit(self._connect, transport, address, timeout_ms)
+    def connect_instrument(self, transport: Transport, address: int, timeout_ms: int, model: str = "") -> None:
+        """`model`: chosen in the connection settings, used if *IDN? gets no answer ("" = auto)."""
+        self._submit(self._connect, transport, address, timeout_ms, model)
 
     def disconnect_instrument(self) -> None:
         self._submit(self._disconnect)
@@ -125,10 +127,10 @@ class InstrumentWorker(QThread):
             self.log.emit(f"while closing: {e}")
         self.disconnected.emit()
 
-    def _connect(self, transport: Transport, address: int, timeout_ms: int) -> None:
+    def _connect(self, transport: Transport, address: int, timeout_ms: int, model: str) -> None:
         self._disconnect()
         driver = AQ6317(transport, log=self.log.emit, warn=self.warning.emit, clock=self._clock)
-        model = driver.connect(address, timeout_ms)
+        model = driver.connect(address, timeout_ms, model)
         self._driver = driver
         self.connected.emit(model)
         state = self._refresh()
@@ -176,6 +178,8 @@ class InstrumentWorker(QThread):
             result = getattr(driver, method)(*args)
             if method in MEMORY_METHODS and result is True:
                 self.memory_done.emit(method, args[0], int(round(args[1])))
+            elif method == "measure_fbg":
+                self.fbg_measured.emit(result)
         finally:
             if self._driver is driver:
                 self._refresh(traces=method in TRACE_METHODS and self._sweeping is None)

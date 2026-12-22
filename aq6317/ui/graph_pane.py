@@ -2,6 +2,7 @@
 
 The screen shows one (NORMAL DISPLAY) or two of them, upper and lower (SPLIT DISPLAY, p. 5-86).
 A pane that is held (UPPER / LOWER HOLD, p. 5-89) keeps its scale and its waveforms.
+A trace loaded from a CSV file (view only, PLAN step 6) is drawn as one more curve, "FILE".
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ SCREEN_BG = "#000000"
 GRID = "#5A5A5A"
 SCREEN_TEXT = "#FFFFFF"
 TRACE_COLOURS = {"A": "#FFFF00", "B": "#FF4FD8", "C": "#00E676"}
+FILE_COLOUR = "#4FC3F7"            # a trace loaded from a CSV file (docs/UI_STYLE.md)
 
 # Sub-scale for trace C in dB (A-B, B-A, NORMALIZE). The analyzer's SUB LOG settings are not in
 # Phase 1, so the PC scales it itself (as with AUTO SUB SCALE): dB/D from the SUB LOG range.
@@ -81,6 +83,7 @@ class GraphPane(QWidget):
         self.font_px = 12
         self._sub: tuple[float, float] | None = None
         self._raw: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+        self._file: tuple[np.ndarray, np.ndarray] | None = None
 
         g = QGridLayout(self)
         g.setContentsMargins(0, 0, 0, 0)
@@ -146,6 +149,9 @@ class GraphPane(QWidget):
         item.addItem(self.ref_tag, ignoreBounds=True)
         self.curves = {t: item.plot([], [], pen=pg.mkPen(colour, width=1.3), name=t)
                        for t, colour in TRACE_COLOURS.items()}
+        self.file_curve = item.plot([], [], pen=pg.mkPen(FILE_COLOUR, width=1.0), name="FILE")
+        self.file_tag = pg.TextItem("", color=FILE_COLOUR, anchor=(1, 0))
+        item.addItem(self.file_tag, ignoreBounds=True)
 
         axis = QHBoxLayout()
         axis.setSpacing(4)
@@ -198,6 +204,7 @@ class GraphPane(QWidget):
             if i < len(inner):
                 line.setValue(inner[i])
         self.ref_tag.setPos(x0, y1 - axis.ref_division * (y1 - y0) / axis.divisions)
+        self.file_tag.setPos(x1, y1)
 
         for i, lbl in enumerate(self.level_labels):
             lbl.setVisible(i < len(axis.labels) and 2 * i != axis.ref_division)   # the REF box is there
@@ -221,7 +228,19 @@ class GraphPane(QWidget):
             curve.setVisible(state.trace_shown[t] and t in self.traces)
         for t in self._raw:
             self._draw(t)
+        self._draw_file()
         self.show_sub_axis()
+
+    def set_file(self, name: str, wl: np.ndarray, lvl: np.ndarray) -> None:
+        """A trace from a CSV file, levels as saved (dBm). It stays until clear_file()."""
+        self._file = (wl, lvl)
+        self.file_tag.setText(f"FILE: {name}")
+        self._draw_file()
+
+    def clear_file(self) -> None:
+        self._file = None
+        self.file_tag.setText("")
+        self.file_curve.setData([], [])
 
     def set_trace(self, trace: str, wl: np.ndarray, lvl: np.ndarray) -> None:
         """`lvl` in dBm (dB for trace C after A-B, B-A, NORMALIZE). A held pane ignores new data."""
@@ -289,6 +308,7 @@ class GraphPane(QWidget):
         f.setFamilies(["Consolas", "DejaVu Sans Mono"])
         f.setPixelSize(px)
         self.ref_tag.setFont(f)
+        self.file_tag.setFont(f)
 
     def place_labels(self) -> None:
         """Put each level label at the height of its grid line."""
@@ -323,3 +343,8 @@ class GraphPane(QWidget):
         else:
             s = self.state
             self.curves[trace].setData(wl, self.y(noise_masked(lvl, s.noise_mask_dbm, s.options["mask_line"])))
+
+    def _draw_file(self) -> None:
+        if self._file is not None and self.axis is not None:
+            wl, lvl = self._file
+            self.file_curve.setData(wl, self.y(lvl))

@@ -3,7 +3,7 @@
 Layout: docs/UI_STYLE.md "Layout" (PLAN step 2b). Function keys open their soft-key
 menus. Connect / Disconnect, the sweep keys, LOCAL and the soft keys listed in key_actions.py
 work; the others only log what was pressed (PLAN step 5). All instrument I/O goes through
-InstrumentWorker.
+InstrumentWorker. The File menu and the FBG report tab save files on the PC (PLAN step 6).
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ from __future__ import annotations
 import html
 import re
 from datetime import datetime
+from pathlib import Path
 
 from PySide6.QtCore import QPoint, QRect, QSettings, QSize, Qt, Slot
 from PySide6.QtGui import QAction, QGuiApplication
@@ -22,14 +23,17 @@ from PySide6.QtWidgets import (
 from aq6317 import __version__
 from aq6317.instrument import commands as c
 from aq6317.instrument.commands import SWEEP_CODES
+from aq6317.instrument.driver import FBG_K, MODELS
 from aq6317.instrument.simulator import SPECTRA
 from aq6317.instrument.transport import create_transport
 from aq6317.instrument.worker import InstrumentWorker
-from aq6317.model.state import InstrumentState
+from aq6317.model.state import TRACES, InstrumentState
+from aq6317.report.trace_csv import TraceFile, TraceFileError, read_trace, write_trace
 from aq6317.ui.connection_dialog import ConnectionDialog, ConnectionSettings
 from aq6317.ui.display import SpectrumDisplay
 from aq6317.ui.front_panel import FrontPanel
 from aq6317.ui.function_keys import FunctionKeyBar, build_key_menu
+from aq6317.ui import files
 from aq6317.ui import key_actions as ka
 from aq6317.ui import value_entry
 from aq6317.ui.menus import MENU_KEYS, SoftKey
@@ -68,6 +72,8 @@ class MainWindow(QMainWindow):
         self.memory_book = MemoryBook()
         self.memory_list: MemoryListDialog | None = None
         self._last_memory = ""
+        self.model_name = ""             # from the last connection (*IDN? or the setting)
+        self._fbg_trace = ""
         self._settings = settings
         self._panel_extra = 0            # width added to the window for the front panel
         self.connection = self._load_connection(demo)
@@ -161,8 +167,13 @@ class MainWindow(QMainWindow):
 
         file_menu = bar.addMenu("File")
         file_menu.setToolTipsVisible(True)
-        add(file_menu, "Save CSV")                                     # PLAN step 6
-        add(file_menu, "Save PNG")                                     # PLAN step 6
+        add(file_menu, "Save CSV...", self.save_csv)
+        add(file_menu, "Save PNG...", self.save_png)
+        add(file_menu, "Load CSV...", self.load_csv)
+        clear = add(file_menu, "Clear loaded CSV", self.clear_loaded_csv)
+        clear.setEnabled(False)
+        clear.setToolTip("")
+        file_menu.addSeparator()
         add(file_menu, "FBG Report", lambda: self.tabs.setCurrentIndex(1))
         file_menu.addSeparator()
         add(file_menu, "Exit", self.close)
@@ -210,6 +221,10 @@ class MainWindow(QMainWindow):
         self.softkeys.intercept = self._run_soft_key
         self.softkeys.option_changed.connect(lambda *_: self.display.apply_state(self.state))
         self.panel_dock.toggleViewAction().toggled.connect(self._make_room_for_panel)
+        r = self.report_tab
+        r.measure_button.clicked.connect(self.measure_fbg)
+        r.save_txt_button.clicked.connect(self.save_report_txt)
+        r.save_png_button.clicked.connect(self.save_report_png)
 
         # Methods, not lambdas: Qt then runs them in the UI thread (see worker.py).
         w = self.worker
@@ -219,6 +234,7 @@ class MainWindow(QMainWindow):
         w.sweep_state.connect(self._on_sweep_state)
         w.trace_ready.connect(self._on_trace)
         w.memory_done.connect(self._on_memory_done)
+        w.fbg_measured.connect(self._on_fbg_measured)
         w.log.connect(self._on_io)
         w.warning.connect(self._on_warning)
         w.error.connect(self._on_error)
@@ -232,7 +248,8 @@ class MainWindow(QMainWindow):
         self.trace_book.clear()
         self.memory_book.clear()                  # what the PC saved: known for this connection only
         self.log(f"Connecting to {s.target} ...")
-        self.worker.connect_instrument(create_transport(s.demo, s.spectrum), s.address, s.timeout_s * 1000)
+        self.worker.connect_instrument(create_transport(s.demo, s.spectrum), s.address, s.timeout_s * 1000,
+                                       "" if s.demo else s.model)
 
     def disconnect_instrument(self) -> None:
         self.worker.disconnect_instrument()
@@ -256,6 +273,7 @@ class MainWindow(QMainWindow):
             self.actions_by_name["Connect"].setEnabled(not connected)
             self.actions_by_name["Disconnect"].setEnabled(connected)
             self.actions_by_name["Connection settings..."].setEnabled(not connected)
+        self.report_tab.set_connected(connected)
         self.status_labels["connection"].setText(
             f"Status: {'CONNECTED' if connected else 'DISCONNECTED'}")
         self.status_dot.setStyleSheet(f"color: {OK_COLOUR if connected else IDLE_COLOUR};")
@@ -428,6 +446,142 @@ class MainWindow(QMainWindow):
                 self.softkeys.apply_state(s)
                 self.show_memory_list()
 
+    # ------------------------------------------------------------- files (PC side)
+    def _folder(self) -> Path:
+        """The folder of the last file saved or loaded; Documents\\AQ6317 at first."""
+        saved = self._settings.value("files/folder", "") if self._settings is not None else ""
+        folder = Path(saved) if saved and Path(saved).is_dir() else files.default_folder()
+        return folder
+
+    def _remember_folder(self, path: Path) -> None:
+        if self._settings is not None:
+            self._settings.setValue("files/folder", str(path.parent))
+
+    def save_csv(self) -> None:
+        """File > Save CSV: one trace, as the analyzer sent it (dBm; dB for C after A-B ...)."""
+        with_data = [t for t in TRACES if self.trace_book.data(t) is not None]
+        if not with_data:
+            self.log("No trace to save yet: run a sweep first", error=True)
+            return
+        active = self.state.options["active_trace"]
+        trace = with_data[0] if len(with_data) == 1 else value_entry.ask_choice(
+            self, "Save CSV", "Trace", with_data, active if active in with_data else with_data[0])
+        if trace is None:
+            return
+        path = files.ask_save_path(self, f"Save trace {trace} as CSV", self._folder(),
+                                   files.file_name(trace, "csv"), files.CSV_FILTER)
+        if path is None:
+            return
+        wl, level = self.trace_book.data(trace)
+        unit = "dB" if trace == "C" and self.state.c_relative else "dBm"
+        try:
+            write_trace(path, TraceFile(trace, wl, level, unit, self._csv_settings(trace)))
+        except OSError as e:
+            self.log(f"Could not save {path.name}: {e.strerror or e}", error=True)
+            return
+        self._remember_folder(path)
+        self.log(f"Trace {trace} saved: {path}")
+
+    def _csv_settings(self, trace: str) -> dict[str, str]:
+        """The settings block of a CSV file: what the PC knows about this data."""
+        r, s = self.trace_book.records[trace], self.state
+        out = {"Model": self.model_name or "not known", "Saved": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+               "Data at": r.time, "Label": s.label, "Trace mode": r.mode, "From memory": r.source,
+               "Start (nm)": f"{r.start_nm:.3f}", "Stop (nm)": f"{r.stop_nm:.3f}"}
+        if r.known:
+            out |= {"Resolution (nm)": f"{r.resolution_nm:.2f}", "Sensitivity": r.sensitivity,
+                    "Average": str(r.average)}
+        out |= {"Ref level (dBm)": f"{s.ref_level_dbm:.1f}", "Scale (dB/D)": f"{s.scale_db_div:.1f}"}
+        return {k: v for k, v in out.items() if v != ""}
+
+    def save_png(self, kind: str = "screen") -> None:
+        """File > Save PNG: the analyzer screen as it is now."""
+        path = files.ask_save_path(self, "Save the screen as PNG", self._folder(),
+                                   files.file_name(kind, "png"), files.PNG_FILTER)
+        if path is None:
+            return
+        if not self.display.grab().save(str(path), "PNG"):
+            self.log(f"Could not save {path.name}", error=True)
+            return
+        self._remember_folder(path)
+        self.log(f"Screen saved: {path}")
+
+    def load_csv(self) -> None:
+        """File > Load CSV: show a saved trace on the screen (view only: nothing goes to the analyzer)."""
+        path = files.ask_open_path(self, "Load CSV (view only)", self._folder(), files.CSV_FILTER)
+        if path is None:
+            return
+        try:
+            data = read_trace(path)
+        except (OSError, UnicodeDecodeError, TraceFileError) as e:
+            self.log(f"Could not load {path.name}: {e}", error=True)
+            return
+        self._remember_folder(path)
+        if not self.is_connected:
+            self._show_file_axes(data)
+        self.display.set_file_trace(path.name, data.wavelength, data.level)
+        self.actions_by_name["Clear loaded CSV"].setEnabled(True)
+        x0, x1 = float(data.wavelength.min()), float(data.wavelength.max())
+        note = ""
+        if self.is_connected and (x1 < self.state.start_nm or x0 > self.state.stop_nm):
+            note = f". It is outside the screen ({x0:.2f} to {x1:.2f} nm)"
+        self.log(f"Loaded {path.name}: trace {data.trace}, {len(data.level)} points, view only{note}")
+
+    def _show_file_axes(self, data: TraceFile) -> None:
+        """Not connected: the screen takes the range, scale and conditions of the file. The markers
+        and the analysis result of the analyzer's last screen no longer apply, so they go."""
+        x0, x1 = float(data.wavelength.min()), float(data.wavelength.max())
+        values: dict = {"center_nm": (x0 + x1) / 2, "span_nm": x1 - x0, "sampling_points": len(data.level),
+                        "label": data.settings.get("Label", ""), "options": {"level_scale": "LOG"},
+                        "analysis": None, "markers": {}, "line_markers": {}}
+        for key, name, kind in (("ref_level_dbm", "Ref level (dBm)", float), ("scale_db_div", "Scale (dB/D)", float),
+                                ("resolution_nm", "Resolution (nm)", float), ("sensitivity", "Sensitivity", str),
+                                ("average", "Average", int)):
+            try:
+                values[key] = kind(data.settings[name])
+            except (KeyError, ValueError):
+                pass
+        if "ref_level_dbm" in values:
+            values["ref_level_w"] = 10 ** (values["ref_level_dbm"] / 10) / 1e3
+        self.state.update(values)
+        self._show_state()
+
+    def clear_loaded_csv(self) -> None:
+        self.display.clear_file_trace()
+        self.actions_by_name["Clear loaded CSV"].setEnabled(False)
+        self.log("Loaded CSV cleared")
+
+    # ------------------------------------------------------------- FBG report
+    def measure_fbg(self) -> None:
+        if self._check_connected():
+            self._fbg_trace = self.state.options["active_trace"]
+            self.worker.call("measure_fbg")
+
+    @Slot(object)
+    def _on_fbg_measured(self, result) -> None:
+        center, width = result.values[0], result.values[1]
+        method = f"SPEC WD THRESH {result.threshold:.2f} dB, K {FBG_K:.2f}"
+        self.report_tab.show_measured(center, width, self._fbg_trace, method)
+        self.log(f"FBG: center {center:.3f} nm, FWHM {width:.3f} nm (trace {self._fbg_trace}, {method})")
+
+    def save_report_txt(self) -> None:
+        report = self.report_tab.report(self.model_name, self.state.label)
+        path = files.ask_save_path(self, "Save the FBG report", self._folder(),
+                                   files.file_name("FBG", "txt"), files.TXT_FILTER)
+        if path is None:
+            return
+        try:
+            report.write(path)
+        except OSError as e:
+            self.log(f"Could not save {path.name}: {e.strerror or e}", error=True)
+            return
+        self._remember_folder(path)
+        self.log(f"FBG report saved: {path}")
+
+    def save_report_png(self) -> None:
+        """FBG report: the analyzer screen, next to the TXT file."""
+        self.save_png("FBG")
+
     def _edge_check(self, command: c.Number):
         """START and STOP must fit each other; the analyzer keeps the one that is not changed."""
         if command is c.START:
@@ -448,6 +602,7 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------- from the worker
     @Slot(str)
     def _on_connected(self, model: str) -> None:
+        self.model_name = model
         self.set_connected(True)
         self.log(f"Connected: {model}{' (simulator)' if self.connection.demo else ''}")
 
@@ -570,11 +725,13 @@ class MainWindow(QMainWindow):
         s = self._settings
         saved_spectrum = s.value("connection/spectrum", default.spectrum)
         saved_demo = s.value("connection/demo", default.demo, type=bool)
+        saved_model = s.value("connection/model", default.model)
         return ConnectionSettings(
             saved_demo if demo is None else demo,
             min(30, max(0, s.value("connection/address", default.address, type=int))),
             min(120, max(1, s.value("connection/timeout_s", default.timeout_s, type=int))),
-            saved_spectrum if saved_spectrum in SPECTRA else default.spectrum)
+            saved_spectrum if saved_spectrum in SPECTRA else default.spectrum,
+            saved_model if saved_model in MODELS else default.model)
 
     def apply_connection_settings(self, new: ConnectionSettings) -> None:
         self.connection = new
@@ -583,8 +740,10 @@ class MainWindow(QMainWindow):
             self._settings.setValue("connection/address", new.address)
             self._settings.setValue("connection/timeout_s", new.timeout_s)
             self._settings.setValue("connection/spectrum", new.spectrum)
+            self._settings.setValue("connection/model", new.model)
         self._show_target()
-        detail = f"{new.spectrum} spectrum" if new.demo else f"timeout {new.timeout_s} s"
+        detail = (f"{new.spectrum} spectrum" if new.demo
+                  else f"timeout {new.timeout_s} s, model {new.model or 'from *IDN?'}")
         self.log(f"Connection settings: {new.target}, {detail}")
 
     def _show_target(self) -> None:

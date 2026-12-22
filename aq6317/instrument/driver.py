@@ -18,6 +18,12 @@ IDENTIFY_TIMEOUT_MS = 3000          # older units may not answer *IDN?
 DATA_TIMEOUT_MS = 10_000            # 20001 points are about 180 KB
 POLL_SECONDS = 0.2
 SWEEP_CHECK_SECONDS = 2.0           # how often SWEEP? backs up the status byte
+MODELS = ("AQ6317B", "AQ6317")      # the user's choice when *IDN? gets no answer (SPEC 3.4)
+NOT_IDENTIFIED = "AQ6317 (not identified)"
+# FBG report: SPEC WD THRESH at 3 dB with K 1.00 gives the full width at half maximum, and its
+# lambda c is the middle of that width (manual p. 8-9). MODE FIT OFF: the width ends on the 3 dB points.
+FBG_THRESHOLD_DB = 3.0
+FBG_K = 1.0
 
 
 class InstrumentError(Exception):
@@ -121,8 +127,9 @@ class AQ6317:
         self._forget_markers()
 
     # --------------------------------------------------------------- connection
-    def connect(self, address: int, timeout_ms: int) -> str:
-        """Open, identify, set the data format. Returns the model name."""
+    def connect(self, address: int, timeout_ms: int, model: str = "") -> str:
+        """Open, identify, set the data format. Returns the model name. `model`: the one chosen in
+        the connection settings ("" = auto); it is used only when *IDN? gets no answer."""
         self._unsupported.clear()
         self._held = 0
         self._memory_db.clear()
@@ -130,7 +137,7 @@ class AQ6317:
         self._timeout_ms = timeout_ms
         self._t.open(address, timeout_ms)
         try:
-            model = self._identify()
+            model = self._identify(model)
             self._write(f"{c.HEADER_OFF},{c.STRING_DELIMITER_COMMA},{c.BLOCK_DELIMITER_CRLF}")
             self._write(c.SRQ_ON)
             self._t.read_stb()                       # clear an old status byte (p. 9-61 (3))
@@ -150,16 +157,26 @@ class AQ6317:
         self._log("GTL (go to local)")
         self._t.go_to_local()
 
-    def _identify(self) -> str:
+    def _identify(self, chosen: str = "") -> str:
+        if chosen and chosen not in MODELS:
+            raise ValueError(f"model {chosen!r} is not one of {', '.join(MODELS)}")
         try:
             reply = self._query(c.IDENTIFY, IDENTIFY_TIMEOUT_MS)
         except TransportTimeout:
             self._after_no_reply()
-            self._warn("No answer to *IDN? (normal for some older units); model not known")
-            return "AQ6317 (not identified)"
+            if chosen:
+                self._warn(f"No answer to *IDN? (normal for some older units); using the model "
+                           f"chosen in Connection settings: {chosen}")
+                return chosen
+            self._warn("No answer to *IDN? (normal for some older units); model not known. "
+                       "It can be chosen in Connection settings")
+            return NOT_IDENTIFIED
         fields = [f.strip() for f in reply.split(",")]
         if len(fields) < 2 or not fields[1].startswith("AQ6317"):
             raise InstrumentError(f"This address is not an AQ6317: {reply.strip()[:60]!r}")
+        if chosen and fields[1] != chosen:
+            self._warn(f"The analyzer answers {fields[1]}; Connection settings say {chosen}. "
+                       f"Using {fields[1]}")
         return fields[1]
 
     # ------------------------------------------------------------------ settings
@@ -410,6 +427,16 @@ class AQ6317:
         if kind not in c.ANALYSIS1:
             raise c.RangeError(f"ANALYSIS1 {kind!r} is not one of {', '.join(c.ANALYSIS1)}")
         return self._run(kind, c.ANALYSIS1[kind])
+
+    def measure_fbg(self) -> AnalysisResult:
+        """FBG report (SPEC 3.4): SPEC WD THRESH at 3.00 dB, K 1.00, MODE FIT OFF on the active
+        trace. values = (center nm, FWHM nm, modes). The analyzer keeps these settings, as if they
+        were set on its keys; K and MODE FIT are changed only if they differ."""
+        if abs(self._number(c.THRESHOLD_K.query) - FBG_K) > 0.5 * 10 ** -c.THRESHOLD_K.decimals:
+            self.set_number(c.THRESHOLD_K, FBG_K)
+        if int(self._number(c.MODE_FIT.query)):
+            self.set_toggle(c.MODE_FIT, "OFF")
+        return self._run("THRESH", c.WIDTH_THRESHOLD.set(FBG_THRESHOLD_DB))
 
     def width_method(self) -> str:
         reply = int(self._number(c.SPECTRAL_WIDTH.query))

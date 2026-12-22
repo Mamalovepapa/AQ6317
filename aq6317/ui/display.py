@@ -259,6 +259,13 @@ class SpectrumDisplay(QFrame):
         for pane in (self.upper, self.lower):
             pane.set_trace(trace, wl, lvl)
 
+    def set_file_trace(self, name: str, wl, lvl) -> None:
+        """File > Load CSV: drawn in the upper graph, in the colour of no trace (view only)."""
+        self.upper.set_file(name, wl, lvl)
+
+    def clear_file_trace(self) -> None:
+        self.upper.clear_file()
+
     def clear_traces(self) -> None:
         self._raw.clear()
         for pane in (self.upper, self.lower):

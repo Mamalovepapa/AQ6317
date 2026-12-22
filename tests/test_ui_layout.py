@@ -99,13 +99,13 @@ def test_menu_bar(window):
         "File", "Connect", "Disconnect", "Setting", "View", "Help"]
     file_menu = window.menuBar().actions()[0].menu()
     assert [a.text() for a in file_menu.actions() if a.text()] == [
-        "Save CSV", "Save PNG", "FBG Report", "Exit"]
+        "Save CSV...", "Save PNG...", "Load CSV...", "Clear loaded CSV", "FBG Report", "Exit"]
 
 
-def test_unfinished_menu_items_are_greyed(window):
+def test_only_what_cannot_be_used_now_is_greyed(window):
     state = {n: a.isEnabled() for n, a in window.actions_by_name.items()}
     assert [n for n, on in state.items() if not on] == [
-        "Save CSV", "Save PNG", "Disconnect"]           # Disconnect: nothing is connected
+        "Clear loaded CSV", "Disconnect"]               # nothing loaded, nothing connected
 
 
 def test_fbg_report_opens_from_the_file_menu(window):
