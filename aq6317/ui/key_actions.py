@@ -99,7 +99,46 @@ class Analysis1:
     """ANALYSIS1: choose POWER, FP-LD, DFB-LD or LED; the analyzer analyzes at once."""
 
 
-Action = Entry | Pick | Flip | Run | Set | Select | Pulse | Do | Ask | Digits | Method | Threshold | Analysis1
+@dataclass(frozen=True)
+class TraceMode:
+    """WRITE, FIX, HOLD of one trace, CALCULATE C, NORMALIZE C."""
+    trace: str
+    code: str
+
+
+@dataclass(frozen=True)
+class TraceNumber:
+    """ROLL AVG A / B, CURVE FIT C, CURVE FIT PK C: ask for the number, then set the mode."""
+    trace: str
+    command: c.Number
+    title: str
+    value_id: str
+
+
+@dataclass(frozen=True)
+class TraceShown:
+    """DISPLAY / BLANK of one trace."""
+    trace: str
+
+
+@dataclass(frozen=True)
+class NextTrace:
+    """ACTIVE TRACE: A → B → C → A."""
+
+
+@dataclass(frozen=True)
+class CopyTrace:
+    source: str
+    target: str
+
+
+@dataclass(frozen=True)
+class TraceList:
+    """TRACE LIST: the analyzer's own window has no GPIB code, so the PC shows its own list."""
+
+
+Action = (Entry | Pick | Flip | Run | Set | Select | Pulse | Do | Ask | Digits | Method | Threshold | Analysis1
+          | TraceMode | TraceNumber | TraceShown | NextTrace | CopyTrace | TraceList)
 
 # CENTER 1-6 presets: the values shown on the keys in menus.py
 CENTER_PRESETS = {"CENTER 1\n1310.00nm": 1310.00, "CENTER 2\n1550.00nm": 1550.00,
@@ -183,6 +222,24 @@ ACTIONS: dict[tuple[str, str], Action] = {
     ("PEAK RMS", "PK RMS K"): Entry(c.PEAK_RMS_K, "Peak RMS magnification K", "prm_k"),
     ("NOTCH", "NOTCH TH"): Entry(c.NOTCH_TH, "Notch threshold TH", "notch_th"),
     ("NOTCH", "PEAK\nBOTTOM"): Flip(c.NOTCH_SIDE, "notch_side"),
+    # [TRACE]: page 1 depends on the active trace (menus.trace_menu)
+    **{("TRACE", f"WRITE\n{t}"): TraceMode(t, c.TRACE_WRITE[t]) for t in c.TRACES},
+    **{("TRACE", f"FIX\n{t}"): TraceMode(t, c.TRACE_FIX[t]) for t in c.TRACES},
+    ("TRACE", "MAX HOLD\nA"): TraceMode("A", c.TRACE_HOLD["A"]),
+    ("TRACE", "MIN HOLD\nB"): TraceMode("B", c.TRACE_HOLD["B"]),
+    **{("TRACE", f"ROLL AVG\n{t}"): TraceNumber(t, c.ROLLING_AVERAGE[t], f"Rolling average {t} (times)",
+                                                 f"roll_avg_{t.lower()}") for t in c.ROLLING_AVERAGE},
+    **{("TRACE", f"DISPLAY {t}\nBLANK {t}"): TraceShown(t) for t in c.TRACES},
+    ("TRACE", "ACTIVE\nTRACE"): NextTrace(),
+    ("TRACE", "TRACE LIST"): TraceList(),
+    **{("TRACE", f"TRACE\n{src}→{dst}"): CopyTrace(src, dst) for src, dst in c.COPY_TRACE},
+    **{("CALCULATE C", label): TraceMode("C", c.CALCULATE_C[name]) for label, name in (
+        ("A-B→C", "A-B"), ("B-A→C", "B-A"), ("A-B(LIN)\n→C", "A-B(LIN)"), ("B-A(LIN)\n→C", "B-A(LIN)"),
+        ("A+B(LIN)\n→C", "A+B(LIN)"))},
+    ("EFFECT C", "NORMALIZE\nC"): TraceMode("C", c.NORMALIZE_C),
+    ("EFFECT C", "CURVE FIT\nC"): TraceNumber("C", c.CURVE_FIT_C, "Curve fit C: limit", "curve_fit_c"),
+    ("EFFECT C", "CURVE FIT\nPK C"): TraceNumber("C", c.CURVE_FIT_PEAK_C, "Curve fit peak C: limit",
+                                                  "curve_fit_pk_c"),
     # The same marker keys are in two or three menus.
     **{(menu, label): action for menu in ("MARKER", "PEAK SEARCH") for label, action in {
         "SET\nMARKER 1&2": Do("set_marker_1_2"),

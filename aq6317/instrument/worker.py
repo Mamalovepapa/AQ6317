@@ -21,6 +21,9 @@ from aq6317.instrument.transport import Transport, TransportError, TransportTime
 # status byte alone would miss most sweeps. Read the trace at least this often.
 LIVE_REFRESH_SECONDS = 1.0
 MAX_TIMEOUTS = 3                     # this many in a row while polling = connection lost
+# Driver methods that change trace data or which traces are shown: read the traces again
+# (during a sweep the next refresh does that anyway).
+TRACE_METHODS = frozenset({"set_trace_mode", "set_trace_number", "copy_trace", "set_trace_shown"})
 
 _QUIT = object()
 
@@ -170,7 +173,7 @@ class InstrumentWorker(QThread):
             getattr(driver, method)(*args)
         finally:
             if self._driver is driver:
-                self._refresh(traces=False)
+                self._refresh(traces=method in TRACE_METHODS and self._sweeping is None)
 
     def _poll(self) -> None:
         driver = self._require()

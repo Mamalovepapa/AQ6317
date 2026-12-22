@@ -10,9 +10,10 @@ from PySide6.QtWidgets import QDialogButtonBox
 from aq6317.instrument import commands as c
 from aq6317.ui import key_actions as ka
 from aq6317.ui import main_window, value_entry
-from aq6317.ui.menus import MENUS, NOT_IN_VERSION, PARAMETER_MENUS, PULSE_MENU, walk
+from aq6317.ui.menus import MENUS, NOT_IN_VERSION, PARAMETER_MENUS, PULSE_MENU, trace_menu, walk
 
-WIRED_MENUS = ("CENTER", "SPAN", "LEVEL", "SETUP", "MARKER", "PEAK SEARCH", "ANALYSIS")
+WIRED_MENUS = ("CENTER", "SPAN", "LEVEL", "SETUP", "MARKER", "PEAK SEARCH", "ANALYSIS", "TRACE")
+TRACE_MENUS = [trace_menu(t) for t in "ABC"]                      # TRACE page 1 follows the active trace
 
 
 def all_keys(menu):
@@ -21,7 +22,7 @@ def all_keys(menu):
 
 # ------------------------------------------------------------------- the table
 def test_every_wired_key_exists_and_is_enabled():
-    menus = [*MENUS.values(), *PARAMETER_MENUS.values()]          # ANALYSIS shows one PARAMETER menu at a time
+    menus = [*MENUS.values(), *PARAMETER_MENUS.values(), *TRACE_MENUS]   # one PARAMETER menu at a time
     keys = {(m, k.label): k for menu in menus for m, k in all_keys(menu)}
     for (menu, label), action in ka.ACTIONS.items():
         assert (menu, label) in keys, (menu, label)
@@ -31,9 +32,9 @@ def test_every_wired_key_exists_and_is_enabled():
 def test_every_phase1_key_of_the_five_menus_is_wired_or_listed():
     """What is left for step 5 is named here, so nothing is forgotten silently."""
     left: set[tuple[str, str]] = set()
-    navigation = {"RETURN", "MORE", "PARAMETER"}
-    for name in ("SWEEP", *WIRED_MENUS):
-        for menu, key in all_keys(MENUS[name]):
+    navigation = {"RETURN", "MORE", "PARAMETER", "CALCULATE\nC", "EFFECT\nC"}
+    for top in [*(MENUS[name] for name in ("SWEEP", *WIRED_MENUS)), *TRACE_MENUS]:
+        for menu, key in all_keys(top):
             if not key.phase1 or key.label in navigation:
                 continue
             wired = (menu, key.label) in ka.ACTIONS or (menu == "SWEEP" and key.label in

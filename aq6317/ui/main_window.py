@@ -35,6 +35,7 @@ from aq6317.ui import value_entry
 from aq6317.ui.menus import MENU_KEYS, SoftKey
 from aq6317.ui.report_tab import ReportTab
 from aq6317.ui.softkeys import SoftKeyColumn
+from aq6317.ui.trace_list import TraceBook, TraceListDialog
 
 ERROR_COLOUR = "#D23A3A"
 OK_COLOUR = "#1E9E5A"
@@ -61,6 +62,8 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("AQ6317 / AQ6317B Control")
         self.setMinimumSize(MIN_SIZE)
         self.state = InstrumentState()
+        self.trace_book = TraceBook()
+        self.trace_list: TraceListDialog | None = None
         self._settings = settings
         self._panel_extra = 0            # width added to the window for the front panel
         self.connection = self._load_connection(demo)
@@ -221,6 +224,7 @@ class MainWindow(QMainWindow):
         for name in ("Connect", "Connection settings..."):
             self.actions_by_name[name].setEnabled(False)
         self.display.clear_traces()               # never show demo data as analyzer data
+        self.trace_book.clear()
         self.log(f"Connecting to {s.target} ...")
         self.worker.connect_instrument(create_transport(s.demo, s.spectrum), s.address, s.timeout_s * 1000)
 
@@ -294,8 +298,17 @@ class MainWindow(QMainWindow):
     def _on_soft_key(self, menu: str, label: str) -> None:
         if menu == "SWEEP" and label in SWEEP_CODES:
             self._on_sweep_key(label)
-        elif (menu, label) not in ka.WIRED:
+        elif (menu, label) not in ka.WIRED and not self._is_navigation(label):
             self.log(f"[{menu}] <{label}> — {NOT_WIRED}")
+
+    def _is_navigation(self, label: str) -> bool:
+        """RETURN and the keys that open a sub-menu do their work in the soft-key column."""
+        menu = self.softkeys.current
+        for page in menu.pages if menu is not None else []:
+            for key in page:
+                if key is not None and key.label.replace("\n", " ") == label:
+                    return key.sub is not None or key.back
+        return False
 
     def _run_soft_key(self, menu: str, key: SoftKey) -> bool:
         """Do what the key is wired to. True = the column must not flip the toggle itself."""
@@ -371,6 +384,21 @@ class MainWindow(QMainWindow):
                                               s.value_text("analysis1"))
                 if name is not None:
                     call("run_analysis1", name)
+            case ka.TraceMode(trace=trace, code=code):
+                call("set_trace_mode", trace, code)
+            case ka.TraceNumber(trace=trace, command=cmd, title=title, value_id=value_id):
+                value = value_entry.ask_number(self, title, cmd, self._number_in(value_id))
+                if value is not None:
+                    call("set_trace_number", trace, cmd, value)
+            case ka.TraceShown(trace=trace):
+                call("set_trace_shown", trace, not s.trace_shown[trace])
+            case ka.NextTrace():
+                active = s.value_text("active_trace")
+                call("set_active_trace", c.TRACES[(c.TRACES.index(active) + 1) % len(c.TRACES)])
+            case ka.CopyTrace(source=source, target=target):
+                call("copy_trace", source, target)
+            case ka.TraceList():
+                self.show_trace_list()
 
     def _edge_check(self, command: c.Number):
         """START and STOP must fit each other; the analyzer keeps the one that is not changed."""
@@ -414,10 +442,24 @@ class MainWindow(QMainWindow):
     def _show_state(self) -> None:
         self.display.apply_state(self.state)
         self.softkeys.apply_state(self.state)
+        self._refresh_trace_list()
 
     @Slot(str, object, object)
     def _on_trace(self, name: str, wavelength, level) -> None:
         self.display.set_trace(name, wavelength, level)
+        self.trace_book.note(name, wavelength, level, self.state)
+        self._refresh_trace_list()
+
+    def show_trace_list(self) -> None:
+        if self.trace_list is None:
+            self.trace_list = TraceListDialog(self)
+        self.trace_list.refresh(self.trace_book.rows(self.state))
+        self.trace_list.show()
+        self.trace_list.raise_()
+
+    def _refresh_trace_list(self) -> None:
+        if self.trace_list is not None and self.trace_list.isVisible():
+            self.trace_list.refresh(self.trace_book.rows(self.state))
 
     @Slot(str)
     def _on_io(self, text: str) -> None:

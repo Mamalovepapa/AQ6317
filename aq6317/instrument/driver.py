@@ -116,6 +116,7 @@ class AQ6317:
         self._sweep_seen = False
         self._next_check = 0.0
         self._held = 0                   # status bits read early, still to be reported by poll()
+        self._relative_c = False         # trace C holds dB, not dBm (after A-B, B-A, NORMALIZE)
         self._forget_markers()
 
     # --------------------------------------------------------------- connection
@@ -506,6 +507,56 @@ class AQ6317:
         if actual != name:
             self._warn(f"{command.query[:-1]}: asked for {name}, the analyzer uses {actual}")
 
+    # ------------------------------------------------------------------- traces
+    def set_trace_mode(self, trace: str, code: str) -> None:
+        """WRITE, FIX, MAX / MIN HOLD, CALCULATE C, NORMALIZE C. TRx? tells whether it was taken."""
+        if trace not in c.TRACES or code not in c.trace_codes(trace):
+            raise c.RangeError(f"{code!r} is not a mode of trace {trace}")
+        self._write(code)
+        self._check_mode(trace, c.TRACE_MODE_REPLY[code], code)
+
+    def set_trace_number(self, trace: str, command: c.Number, value: float) -> None:
+        """ROLL AVG A / B (2 ... 100 times), CURVE FIT C and CURVE FIT PK C (0 ... 99 dB)."""
+        if trace not in c.TRACES or command not in c.trace_numbers(trace):
+            raise c.RangeError(f"{command.code} is not a setting of trace {trace}")
+        text = command.set(value)                    # raises RangeError before sending
+        self._write(text)
+        self._check_mode(trace, c.TRACE_NUMBER_BASE[command.code] + int(command.check(value)), text)
+
+    def copy_trace(self, source: str, target: str) -> None:
+        """TRACE A→B and so on. The target becomes FIX (p. 5-80)."""
+        code = c.COPY_TRACE.get((source, target))
+        if code is None:
+            raise c.RangeError(f"no copy from trace {source!r} to trace {target!r}")
+        self._write(code)
+        if target == "C":
+            self._relative_c = False                 # A and B hold dBm
+        self._check_mode(target, c.TRACE_MODE_REPLY[c.TRACE_FIX[target]], code)
+
+    def set_trace_shown(self, trace: str, shown: bool) -> None:
+        if trace not in c.TRACES:
+            raise c.RangeError(f"unknown trace {trace!r}")
+        code = (c.TRACE_DISPLAY if shown else c.TRACE_BLANK)[trace]
+        self._write(code)
+        actual = self._optional(c.TRACE_DISPLAY_QUERY[trace])
+        if actual is not None and bool(actual) != shown:
+            self._warn(f"TRACE {trace}: the analyzer did not take {code}")
+
+    def set_active_trace(self, trace: str) -> None:
+        if trace not in c.TRACES:
+            raise c.RangeError(f"unknown trace {trace!r}")
+        self.set_number(c.ACTIVE_TRACE, c.TRACES.index(trace))
+
+    def _check_mode(self, trace: str, wanted: int, text: str) -> None:
+        actual = self._optional(c.TRACE_MODE_QUERY[trace])
+        if actual is None:
+            return
+        if trace == "C" and actual != 1:             # FIX keeps what C holds
+            self._relative_c = c.trace_mode_name("C", actual) in c.RELATIVE_C
+        if actual != wanted:
+            self._warn(f"TRACE {trace}: the analyzer did not take {text} "
+                       f"(it reports {c.trace_mode_name(trace, actual)})")
+
     def read_state(self, quick: bool = False) -> dict[str, Any]:
         """Settings shown on the screen, as fields of model.state.InstrumentState.
 
@@ -593,11 +644,24 @@ class AQ6317:
             mode = self._optional(c.TRACE_MODE_QUERY[t])
             if mode is not None:
                 modes[t] = c.trace_mode_name(t, mode)
+                self._trace_number_values(t, mode, key_values)
             on = self._optional(c.TRACE_DISPLAY_QUERY[t])
             if on is not None:
                 shown[t] = bool(on)
+        if modes.get("C", "FIX") != "FIX":           # FIX keeps what C holds: dB after A-B, B-A, NORMALIZE
+            self._relative_c = modes["C"] in c.RELATIVE_C
         return {**state, "trace_mode": modes, "trace_shown": shown, "options": options,
-                "key_values": key_values}
+                "key_values": key_values, "c_relative": self._relative_c}
+
+    @staticmethod
+    def _trace_number_values(trace: str, mode: int, key_values: dict[str, str]) -> None:
+        """The number of ROLL AVG and CURVE FIT is only in the TRx? reply (3 + n, 10 + n, 110 + n)."""
+        if trace in c.ROLLING_AVERAGE and mode >= 3:
+            key_values[f"roll_avg_{trace.lower()}"] = str(mode - 3)
+        elif trace == "C" and 10 <= mode < 110:
+            key_values["curve_fit_c"] = f"{mode - 10}dB"
+        elif trace == "C" and mode >= 110:
+            key_values["curve_fit_pk_c"] = f"{mode - 110}dB"
 
     def _ref_level_w(self) -> float:
         """The reference level query gives dBm in LOG scale and `UW5.00` style text in linear scale. Returns W."""
@@ -682,7 +746,8 @@ class AQ6317:
         reply = self._query(level_code, timeout)
         level = parse_data(reply, level_code)
         if "E" in reply:                             # LIN scale data is in W: *.***E±**
-            level = watts_to_dbm(level)
+            # A-B, B-A, NORMALIZE in C: a ratio, shown in dB (VERIFY the format on the analyzer)
+            level = watts_to_dbm(level / 1e3) if name == "C" and self._relative_c else watts_to_dbm(level)
         wl = parse_data(self._query(wl_code, timeout), wl_code)
         if len(wl) != len(level):
             raise InstrumentError(f"Trace {name}: {len(level)} levels but {len(wl)} wavelengths")

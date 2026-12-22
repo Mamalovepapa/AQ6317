@@ -149,12 +149,13 @@ def test_screen_text_follows_the_state(window):
     assert d.axis_labels["div"].text() == "1.00"
 
 
-def test_blank_soft_key_hides_the_trace(window):
-    window.open_menu("TRACE")
-    key = next(b for b in window.softkeys.buttons if b.property("key_label") == "DISPLAY A\nBLANK A")
-    key.click()
-    assert not window.display.curves["A"].isVisible()
-    assert window.display.trace_rows["A"].text().endswith("/BLK")
+def test_blank_soft_key_hides_the_trace(qapp, win):
+    """Since step 5 the key goes to the analyzer; the screen follows what DSPA? reports."""
+    from helpers import press, wait_until
+
+    press(win, "TRACE", "DISPLAY A\nBLANK A")
+    wait_until(qapp, lambda: win.display.trace_rows["A"].text().endswith("/BLK"))
+    assert not win.display.curves["A"].isVisible()
 
 
 # ---------------------------------------------------------- D/E. keys and panel

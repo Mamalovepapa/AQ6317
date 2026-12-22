@@ -285,7 +285,7 @@ ANALYSIS_QUERY = "ANA?"
 TRACE_WRITE = {t: f"WRT{t}" for t in TRACES}
 TRACE_FIX = {t: f"FIX{t}" for t in TRACES}
 TRACE_HOLD = {"A": "MAXA", "B": "MINB"}
-ROLLING_AVERAGE = {t: Number(f"RAV{t}", 2, 100, label="Rolling average", has_query=False) for t in "AB"}
+ROLLING_AVERAGE = {t: Number(f"RAV{t}", 2, 100, label=f"ROLL AVG {t}", has_query=False) for t in "AB"}  # TR?
 TRACE_MODE_QUERY = {t: f"TR{t}?" for t in TRACES}
 TRACE_DISPLAY = {t: f"DSP{t}" for t in TRACES}
 TRACE_BLANK = {t: f"BLK{t}" for t in TRACES}
@@ -294,9 +294,33 @@ ACTIVE_TRACE = Number("ACTV", 0, 2, label="Active trace")                # 0 A, 
 CALCULATE_C = {"A-B": "A-BC", "B-A": "B-AC", "A-B(LIN)": "A-BCL", "B-A(LIN)": "B-ACL",
                "A+B(LIN)": "A+BCL"}
 NORMALIZE_C = "NORMC"
-CURVE_FIT_C = Number("CVFTC", 0, 99, 0, "dB", has_query=False)
-CURVE_FIT_PEAK_C = Number("CVPKC", 0, 99, 0, "dB", has_query=False)
+CURVE_FIT_C = Number("CVFTC", 0, 99, 0, "dB", label="CURVE FIT C", has_query=False)          # TRC? gives it
+CURVE_FIT_PEAK_C = Number("CVPKC", 0, 99, 0, "dB", label="CURVE FIT PK C", has_query=False)
 COPY_TRACE = {(src, dst): f"{dst}={src}" for src in TRACES for dst in TRACES if src != dst}
+# TRA? / TRB? / TRC? reply after each trace code (p. 9-23, 9-24); ROLL AVG and CURVE FIT add their number.
+TRACE_MODE_REPLY = {
+    **{code: 0 for code in TRACE_WRITE.values()}, **{code: 1 for code in TRACE_FIX.values()},
+    **{code: 2 for code in TRACE_HOLD.values()},
+    **{code: 2 + i for i, code in enumerate(CALCULATE_C.values())}, NORMALIZE_C: 7,
+}
+TRACE_NUMBER_BASE = {ROLLING_AVERAGE["A"].code: 3, ROLLING_AVERAGE["B"].code: 3,
+                     CURVE_FIT_C.code: 10, CURVE_FIT_PEAK_C.code: 110}
+RELATIVE_C = ("A-B", "B-A", "NORM")      # trace C in dB, not dBm: drawn against the sub-scale
+
+
+def trace_codes(trace: str) -> list[str]:
+    """The codes without a value that set the mode of one trace."""
+    codes = [TRACE_WRITE[trace], TRACE_FIX[trace]]
+    if trace in TRACE_HOLD:
+        codes.append(TRACE_HOLD[trace])
+    if trace == "C":
+        codes += [*CALCULATE_C.values(), NORMALIZE_C]
+    return codes
+
+
+def trace_numbers(trace: str) -> list[Number]:
+    """ROLL AVG (A, B) and CURVE FIT (C): a trace mode with a number."""
+    return [ROLLING_AVERAGE[trace]] if trace in ROLLING_AVERAGE else [CURVE_FIT_C, CURVE_FIT_PEAK_C]
 
 # ------------------------------------------------------------- display, memory
 DISPLAY_MODE = Choice("DISP?", {"NORMAL": "NORMD", "SPLIT": "SPLIT"}, {0: "NORMAL", 1: "SPLIT", 2: "3D"})
@@ -354,7 +378,7 @@ def definitions() -> list[object]:
             yield v
 
     skip = {"SWEEP_STATES", "LINEAR_UNITS", "POWER_UNITS", "PULSE_REPLIES", "SEARCH_KINDS", "ACTIONS",
-            "WIDTH_THRESHOLDS", "WIDTH_PARAMETERS", "LINEAR_MIN_W", "LINEAR_MAX_W",
+            "WIDTH_THRESHOLDS", "WIDTH_PARAMETERS", "TRACE_MODE_REPLY", "TRACE_NUMBER_BASE", "LINEAR_MIN_W", "LINEAR_MAX_W",
             "STB_DT_RDY", "STB_DONE", "STB_WARN", "STB_CMDERR", "STB_BUFOVR", "STB_RQS"}
     found = []
     for name, value in globals().items():

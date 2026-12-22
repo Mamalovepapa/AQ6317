@@ -76,10 +76,15 @@ PARAMETER_MENUS: dict[str, Menu] = {
     "POWER": Menu("POWER", [[_entry("PWR OFSET", "pwr_offset"), RETURN]]),
 }
 
+# Latched by the TRC? reply (commands.trace_mode_name).
 CALCULATE_MENU = Menu("CALCULATE C", [[
-    K("A-B→C"), K("B-A→C"), K("A-B(LIN)\n→C"), K("B-A(LIN)\n→C"), K("A+B(LIN)\n→C"), RETURN]])
+    K("A-B→C", active=("trace_mode_c", "A-B")), K("B-A→C", active=("trace_mode_c", "B-A")),
+    K("A-B(LIN)\n→C", active=("trace_mode_c", "A-B(LIN)")), K("B-A(LIN)\n→C", active=("trace_mode_c", "B-A(LIN)")),
+    K("A+B(LIN)\n→C", active=("trace_mode_c", "A+B(LIN)")), RETURN]])
 EFFECT_MENU = Menu("EFFECT C", [[
-    K("NORMALIZE\nC"), _entry("CURVE FIT\nC"), _entry("CURVE FIT\nPK C"), RETURN]])
+    K("NORMALIZE\nC", active=("trace_mode_c", "NORM")),
+    _entry("CURVE FIT\nC", "curve_fit_c", active=("trace_mode_c", "CRV FIT")),
+    _entry("CURVE FIT\nPK C", "curve_fit_pk_c", active=("trace_mode_c", "CRV PK")), RETURN]])
 
 SPLIT_MENU = Menu("SPLIT", [[
     _toggle("TRACE A", "split_a", ("UP", "LOW")), _toggle("TRACE B", "split_b", ("UP", "LOW")),

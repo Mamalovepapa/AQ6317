@@ -71,6 +71,7 @@ class InstrumentState:
         default_factory=lambda: {"A": "WRITE", "B": "FIX", "C": "FIX"})
     trace_shown: dict[str, bool] = field(
         default_factory=lambda: {"A": True, "B": False, "C": False})
+    c_relative: bool = False           # trace C holds dB (A-B, B-A, NORMALIZE, or FIX after them)
     # Markers that are set -> (wavelength nm, level dBm). "" = moving marker, "01" ... "200" = fixed.
     markers: dict[str, tuple[float, float]] = field(default_factory=dict)
     line_markers: dict[str, float] = field(default_factory=dict)     # L1, L2 in nm; L3, L4 in dBm
@@ -83,6 +84,7 @@ class InstrumentState:
         "base_level": "0.0mW", "peak_hold": "1ms", "level_digit": "2", "mode_diff": "3.00dB",
         "spec_width_method": "ENVELOPE", "analysis1": "POWER", "analysis2": "EDFA NF", "pwr_offset": "0.00dB",
         "spec_threshold": "3.00dB", "noise_mask": "OFF", "roll_avg_a": "100", "roll_avg_b": "100",
+        "curve_fit_c": "20dB", "curve_fit_pk_c": "20dB",                  # as on the keys on p. 5-84
         # PARAMETER settings of the width methods: start values printed in the manual (p. 5-49 ... 5-52)
         "env_th1": "3.00dB", "env_th2": "10.00dB", "env_k": "1.00", "thr_th": "10.00dB", "thr_k": "1.00",
         "rms_th": "20.0dB", "rms_k": "2.35", "prm_th": "20.0dB", "prm_k": "2.35", "notch_th": "3.0dB",

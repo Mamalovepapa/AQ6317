@@ -37,7 +37,32 @@ _LEFT = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
 _CENTER = Qt.AlignmentFlag.AlignCenter
 _RIGHT = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
 
+# Sub-scale for trace C in dB (A-B, B-A, NORMALIZE). The analyzer's SUB LOG settings are not in
+# Phase 1, so the PC scales it itself (as with AUTO SUB SCALE): dB/D from the SUB LOG range.
+SUB_STEPS = (0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0)
+NO_DATA_DB = -200.0                # below this: no data
+
 pg.setConfigOptions(antialias=True)
+
+
+def sub_scale(values: np.ndarray, divisions: int,
+              current: tuple[float, float] | None = None) -> tuple[float, float]:
+    """(top, dB per division) that shows all the data. The current scale stays while the data
+    fits it and fills at least a quarter of it, so the scale does not jump on every sweep."""
+    v = np.asarray(values, dtype=float)
+    v = v[np.isfinite(v) & (v > NO_DATA_DB)]
+    if not len(v):
+        return current or (0.0, 10.0)
+    low, high = float(v.min()), float(v.max())
+    if current is not None:
+        top, step = current
+        if top - divisions * step <= low and high <= top and high - low >= divisions * step / 4:
+            return current
+    for step in SUB_STEPS:
+        top = float(np.ceil(high / step - 1e-9) * step)
+        if top - divisions * step <= low:
+            return top, step
+    return float(np.ceil(high / 10) * 10), SUB_STEPS[-1]
 
 
 def _label(text: str = "", name: str = "", align=_LEFT) -> QLabel:
@@ -214,6 +239,17 @@ class SpectrumDisplay(QFrame):
         # The axis starts one row higher so the top label has room above the plot's first line.
         g.addWidget(self.level_axis, 0, 0, 3, 1)
 
+        self.sub_axis = QWidget()             # right: the sub-scale of trace C in dB
+        self.sub_axis.setObjectName("levelAxis")
+        self.sub_labels = [_label("", "", _LEFT) for _ in range(LIN_DIVISIONS // 2 + 1)]
+        for lbl in self.sub_labels:
+            lbl.setParent(self.sub_axis)
+        self.lbl_sub_unit = _label("", "", _LEFT)
+        self.lbl_sub_unit.setParent(self.sub_axis)
+        self.sub_axis.hide()
+        g.addWidget(self.sub_axis, 0, 2, 3, 1)
+        self._sub: tuple[float, float] | None = None
+
         grid_pen = pg.mkPen(GRID, style=Qt.PenStyle.DashLine)
         self.grid_x = [pg.InfiniteLine(angle=90, pen=grid_pen) for _ in range(HORIZONTAL_DIVISIONS - 1)]
         self.grid_y = [pg.InfiniteLine(angle=0, pen=grid_pen) for _ in range(LIN_DIVISIONS - 1)]
@@ -341,6 +377,7 @@ class SpectrumDisplay(QFrame):
             self.sweep_buttons[short].setChecked(state.sweep_state == name)
         for name in self._raw:
             self._draw(name)
+        self._show_sub_axis()
         self._place_level_labels()
 
     def set_trace(self, trace: str, wl: np.ndarray, lvl: np.ndarray) -> None:
@@ -350,7 +387,35 @@ class SpectrumDisplay(QFrame):
 
     def _draw(self, trace: str) -> None:
         wl, lvl = self._raw[trace]
-        self.curves[trace].setData(wl, self._y(lvl))
+        if trace == "C" and self._c_relative():
+            self._sub = sub_scale(lvl, self._axis.divisions, self._sub)
+            self.curves[trace].setData(wl, self._on_sub(lvl))
+        else:
+            self.curves[trace].setData(wl, self._y(lvl))
+        if trace == "C":
+            self._show_sub_axis()
+
+    def _c_relative(self) -> bool:
+        return self._state.c_relative
+
+    def _on_sub(self, db):
+        """dB on the sub-scale to the height on the main axis."""
+        top, step = self._sub
+        bottom = top - self._axis.divisions * step
+        a = self._axis
+        return a.bottom + (np.asarray(db, dtype=float) - bottom) / (top - bottom) * (a.top - a.bottom)
+
+    def _show_sub_axis(self) -> None:
+        shown = (self._c_relative() and self._state.trace_shown["C"] and "C" in self._raw
+                 and self._sub is not None)
+        self.sub_axis.setVisible(shown)
+        if not shown:
+            return
+        top, step = self._sub
+        for i, lbl in enumerate(self.sub_labels):
+            lbl.setVisible(2 * i <= self._axis.divisions)
+            lbl.setText(f"{top - 2 * i * step:.1f}")
+        self.lbl_sub_unit.setText(f"{step:g}dB/D")
 
     def _y(self, dbm):
         """dBm to the unit of the vertical axis (unchanged in LOG scale)."""
@@ -359,8 +424,10 @@ class SpectrumDisplay(QFrame):
 
     def clear_traces(self) -> None:
         self._raw.clear()
+        self._sub = None
         for curve in self.curves.values():
             curve.setData([], [])
+        self._show_sub_axis()
 
     def _show_markers(self, state: InstrumentState) -> None:
         """Marker values in the data area, marker symbols and line markers in the graph."""
@@ -383,9 +450,13 @@ class SpectrumDisplay(QFrame):
         for line in self.width_markers:
             line.setVisible(width_result)
 
+        on_sub = state.options["active_trace"] == "C" and self._c_relative() and self._sub is not None
+
         def height(dbm: float) -> float:
-            """A marker above or below the screen is drawn at the edge; its value stays right (p. 5-39)."""
-            return min(self._axis.top, max(self._axis.bottom, float(self._y(dbm))))
+            """A marker above or below the screen is drawn at the edge; its value stays right (p. 5-39).
+            On trace C in dB the marker follows the sub-scale."""
+            y = float(self._on_sub(dbm)) if on_sub else float(self._y(dbm))
+            return min(self._axis.top, max(self._axis.bottom, y))
 
         flags = [text for option, text in (("sweep_mkr", "SWP 1-2"), ("auto_search", "AUT SRC"),
                                            ("auto_analysis", "AUT ANA"), ("search_l1l2", "SRC 1-2"))
@@ -468,6 +539,7 @@ class SpectrumDisplay(QFrame):
         """)
         char = px * 0.56
         self.level_axis.setFixedWidth(int(char * 8))
+        self.sub_axis.setFixedWidth(int(char * 8))
         for name, chars in (("dB/D", 5), ("RES", 5), ("SENS", 10), ("AVG", 4), ("SMPL", 6)):
             self.setting_labels[name].setMinimumWidth(int(char * chars))
         for lbl in self.axis_labels.values():
@@ -492,6 +564,10 @@ class SpectrumDisplay(QFrame):
         ref_y = y_of(self._axis.ref_division)
         self.lbl_ref.setGeometry(0, ref_y, width, h)
         self.lbl_unit.setGeometry(0, ref_y + h, width, h)
+        sub_width = self.sub_axis.width()
+        for i, lbl in enumerate(self.sub_labels):
+            lbl.setGeometry(2, y_of(2 * i), sub_width - 2, h)
+        self.lbl_sub_unit.setGeometry(2, y_of(0) + h, sub_width - 2, h)
 
     def _tick(self) -> None:
         now = QDateTime.currentDateTime()

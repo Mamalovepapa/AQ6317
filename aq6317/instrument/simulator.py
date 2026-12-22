@@ -16,8 +16,12 @@ format of the manual (Table 9-4) and copies the traps of the real unit:
   windows (p. 5-59). When there is nothing to analyze the WARN bit is set and there is no result.
 - AUTO ANALYSIS repeats the last analysis after each sweep; it and AUTO SEARCH switch each
   other off (p. 5-48).
-Not simulated yet (PLAN step 5): SMSR, hold / average / calculated traces, split display,
-label, memory. Those codes set CMDERR here.
+- traces (p. 5-73 ... 5-84): MAX / MIN HOLD, ROLL AVG (on the dB values, p. 5-75), CALCULATE C
+  (LOG in dB, LIN in mW) from A and B as they are, NORMALIZE C, CURVE FIT C (least-squares
+  quadratic of dB over optical frequency, p. 5-164; the limit is taken below the highest point),
+  copies (the target becomes FIX). FIX of all three traces stops the sweep and sets WARN (p. 5-74).
+  NORMALIZE and CURVE FIT act at once and after each sweep.
+Not simulated yet (PLAN step 5): SMSR, split display, label, memory. Those codes set CMDERR here.
 """
 
 from __future__ import annotations
@@ -33,6 +37,8 @@ from aq6317.instrument import commands as c
 SPECTRA = ("FBG", "DFB laser", "Broadband", "Notch filter", "FP laser")
 SWEEP_SECONDS = 1.2                  # with AVG1; more averages take longer, up to 10 s
 BUFFER = 512
+NO_DATA = -210.0                     # dBm: no data (after GRAPH CLEAR, outside the sweep); the lowest level
+C_NM_THZ = 299792.458                # nm * THz: optical frequency = C_NM_THZ / wavelength
 FLOOR = {"NORM HOLD": -65.0, "NORM AUTO": -67.0, "MID": -72.0,
          "HIGH1": -77.0, "HIGH2": -82.0, "HIGH3": -87.0}       # dBm, demo values
 
@@ -114,6 +120,38 @@ def modes(level: np.ndarray, difference: float) -> list[int]:
             found.append(high_at)
             up, low = False, v
     return found
+
+
+def calculate(mode: int, a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """CALCULATE C, TRC? mode 2 ... 6: A-B, B-A in dB; A-B, B-A, A+B in mW, back to dBm.
+    A point without data, or a power that is not above 0, has no data in C."""
+    missing = (a <= NO_DATA + 1) | (b <= NO_DATA + 1)
+    if mode in (2, 3):
+        out = a - b if mode == 2 else b - a
+    else:
+        pa, pb = 10 ** (a / 10), 10 ** (b / 10)
+        power = {4: pa - pb, 5: pb - pa, 6: pa + pb}[mode]
+        out = np.where(power > 0, 10 * np.log10(np.where(power > 0, power, 1.0)), NO_DATA)
+    return np.round(np.where(missing, NO_DATA, out), 3)
+
+
+def curve_fit(wl: np.ndarray, level: np.ndarray, limit: float, peaks_only: bool,
+              difference: float) -> np.ndarray | None:
+    """CURVE FIT C (p. 5-164): least-squares quadratic of the level in dB over optical frequency,
+    through the points (or only the mode peaks) within `limit` dB of the highest point, drawn over
+    the whole trace. None when there are too few points: then C stays as it is."""
+    valid = level > NO_DATA + 1
+    if valid.sum() < 3:
+        return None
+    use = np.flatnonzero(valid & (level >= level[valid].max() - limit))
+    if peaks_only:
+        use = np.intersect1d(use, modes(level, difference))
+    if len(use) < 3:
+        return None
+    nu = C_NM_THZ / wl
+    x0 = float(nu[use].mean())                   # centred: a better conditioned fit
+    fit = np.polyval(np.polyfit(nu[use] - x0, level[use], 2), nu - x0)
+    return np.round(np.maximum(fit, NO_DATA), 3)
 
 
 def _crossing(wl: np.ndarray, level: np.ndarray, start: int, step: int, threshold: float) -> float | None:
@@ -239,7 +277,9 @@ class Simulator:
         self._linear = False
         self._ref_dbm = -10.0
         self._log_scale = 10.0
-        self._fixed = {"A": False, "B": True, "C": True}
+        self._mode = {"A": 0, "B": 1, "C": 1}             # TRA? / TRB? / TRC? reply: 0 WRITE, 1 FIX ...
+        self._raw_c: tuple[np.ndarray, np.ndarray] | None = None   # NORMALIZE / CURVE FIT: C before it
+        self._c_db = False                                 # C holds dB (A-B, B-A, NORMALIZE; FIX keeps it)
         self._shown = {"A": True, "B": False, "C": False}
 
         self._marker: float | None = None                  # moving marker, nm; it sits on the active trace
@@ -313,10 +353,13 @@ class Simulator:
         for name, code in c.LIGHT_MODE.codes.items():
             actions[code] = put("_light", name)
         for t in c.TRACES:
-            actions[c.TRACE_WRITE[t]] = lambda t=t: self._fixed.update({t: False})
-            actions[c.TRACE_FIX[t]] = lambda t=t: self._fixed.update({t: True})
+            for code in c.trace_codes(t):
+                actions[code] = lambda t=t, code=code: self._set_mode(t, c.TRACE_MODE_REPLY[code])
+            actions[c.TRACE_FIX[t]] = lambda t=t: self._fix(t)
             actions[c.TRACE_DISPLAY[t]] = lambda t=t: self._shown.update({t: True})
             actions[c.TRACE_BLANK[t]] = lambda t=t: self._shown.update({t: False})
+        for (src, dst), code in c.COPY_TRACE.items():
+            actions[code] = lambda src=src, dst=dst: self._copy(src, dst)
         return actions
 
     def _build_queries(self) -> dict[str, Callable[[], str]]:
@@ -349,7 +392,7 @@ class Simulator:
             c.ANALYSIS_QUERY: self._analysis_reply,
         })
         for t in c.TRACES:
-            queries[c.TRACE_MODE_QUERY[t]] = lambda t=t: str(int(self._fixed[t]))
+            queries[c.TRACE_MODE_QUERY[t]] = lambda t=t: str(self._mode[t])
             queries[c.TRACE_DISPLAY_QUERY[t]] = lambda t=t: str(int(self._shown[t]))
             queries[c.LEVEL_DATA[t]] = lambda t=t: self._level_data(t)
             queries[c.WAVELENGTH_DATA[t]] = lambda t=t: self._data("NM", "08.3f", self._trace(t)[0])
@@ -392,6 +435,8 @@ class Simulator:
             if self._set_marker(name, value):
                 return
             if self._set_width(name, value):
+                return
+            if self._set_trace_number(name, value):
                 return
             if name in (c.START.code, c.STOP.code) and self._set_edge(name, value):
                 return
@@ -692,12 +737,13 @@ class Simulator:
         return prefix + level.text
 
     def _level_data(self, t: str) -> str:
-        """Level data as the analyzer sends it: dBm, or W in linear scale (p. 9-42)."""
-        level = self._in_unit(self._trace(t)[1])
+        """Level data as the analyzer sends it: dBm, or W in linear scale (p. 9-42).
+        A-B, B-A and NORMALIZE in C are dB; in linear scale a ratio (VERIFY)."""
+        relative = t == "C" and self._c_db
+        level = self._trace(t)[1] if relative else self._in_unit(self._trace(t)[1])
         if not self._linear:
             return self._data("DBM", f"+0{5 + self._decimals}.{self._decimals}f", level)
-        watts = 10 ** (level / 10) / 1e3
-        return self._data("LNW", ".3E", watts)
+        return self._data("LNW", ".3E", 10 ** (level / 10) / (1.0 if relative else 1e3))
 
     def _in_unit(self, level):
         """dBm/nm: power in 1 nm instead of one resolution width."""
@@ -713,7 +759,7 @@ class Simulator:
 
     def _width_to_span(self) -> None:
         """Δλ → SPAN: spectral width search (RMS 20 dB, K = 6.00) sets center and span (p. 5-14)."""
-        wl, level = self._traces[self._active]
+        wl, level = self._trace(self._active)
         power = 10 ** (level / 10)
         total = power.sum()
         if total <= 0 or len(wl) < 2:
@@ -780,8 +826,8 @@ class Simulator:
         self._stb = 0                         # "at a start of measurement" (p. 9-60)
 
     def _stop(self) -> None:
-        for t in c.TRACES:                    # keep what was drawn so far
-            self._traces[t] = self._trace(t)
+        drawn = {t: self._trace(t) for t in c.TRACES}      # keep what was drawn so far
+        self._traces.update(drawn)
         self._sweep, self._pending = "STOP", None
 
     def _advance(self) -> None:
@@ -801,10 +847,13 @@ class Simulator:
             self._begin(start if now - start < 2 * self._duration() else now)
 
     def _finish(self) -> None:
+        pending, self._pending = self._pending, None
         for t in c.TRACES:
-            if not self._fixed[t]:
-                self._traces[t] = self._merged(t, *self._pending)
-        self._pending = None
+            if self._swept(t):
+                self._traces[t] = self._after_sweep(t, *pending)
+        if self._effect:
+            self._raw_c = self._traces["C"]
+            self._traces["C"] = (self._raw_c[0], self._effect_of(*self._raw_c))
         self._set_bits(c.STB_DT_RDY)
         if self._values[c.MARKER_AUTO_UPDATE.code]:
             self._fixed_markers = {n: (nm, self._level_at(nm)) for n, (nm, _old) in self._fixed_markers.items()}
@@ -812,9 +861,10 @@ class Simulator:
             self._search(self._search_kind)
         if self._values[c.AUTO_ANALYSIS.code] and self._selected:
             self._analyze(self._selected)
-        if self._values[c.AUTO_CENTER.code]:
+        plain = self._mode[self._active] <= 1             # not with HOLD, ROLL AVG, CALC, EFFECT (p. 5-6)
+        if self._values[c.AUTO_CENTER.code] and plain:
             self._peak_to_center()
-        if self._values[c.AUTO_REF.code]:
+        if self._values[c.AUTO_REF.code] and plain:
             self._peak_to_ref()
 
     def _merged(self, t: str, new_wl: np.ndarray, new_level: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -823,24 +873,123 @@ class Simulator:
             return new_wl, new_level
         wl, level = self._traces[t]
         if not np.array_equal(wl, new_wl):
-            level = np.full(len(new_wl), -210.0)
+            level = np.full(len(new_wl), NO_DATA)
         low, high = sorted((self._lines[1], self._lines[2]))
         return new_wl, np.where((new_wl >= low) & (new_wl <= high), new_level, level)
 
     def _trace(self, t: str) -> tuple[np.ndarray, np.ndarray]:
-        """Trace memory. During a sweep the left part is already new, like on the screen."""
-        wl, level = self._traces[t]
-        if self._pending is None or self._fixed[t]:
-            return wl, level
-        new_wl, new_level = self._merged(t, *self._pending)
+        """Trace memory. During a sweep the left part is already new, like on the screen.
+        CALCULATE C follows A and B; EFFECT C shows its result when the sweep has ended (p. 5-80)."""
+        if t == "C" and self._calculating:
+            return self._calculated()
+        if self._pending is None or not self._swept(t) or (t == "C" and self._effect):
+            return self._traces[t]
+        new_wl, new_level = self._after_sweep(t, *self._pending)
         done = int(len(new_wl) * min(1.0, (self._clock() - self._t0) / self._duration()))
-        if len(wl) != len(new_wl) or not np.array_equal(wl, new_wl):
-            level = np.full(len(new_wl), -210.0)           # other axis: nothing old to show
-        return new_wl, np.concatenate([new_level[:done], level[done:]])
+        old = self._old_level(t, new_wl)
+        return new_wl, np.concatenate([new_level[:done], old[done:]])
+
+    def _old_level(self, t: str, wl: np.ndarray) -> np.ndarray:
+        old_wl, old = self._traces[t]
+        if len(old_wl) != len(wl) or not np.array_equal(old_wl, wl):
+            return np.full(len(wl), NO_DATA)                # other axis: nothing old to show
+        return old
+
+    def _after_sweep(self, t: str, new_wl: np.ndarray, new_level: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """What a sweep writes into trace t: the new data, or MAX / MIN HOLD or ROLL AVG of it
+        with the old data (p. 5-75, 5-77). Points without old data take the new value."""
+        wl, new = self._merged(t, new_wl, new_level)
+        mode = self._mode[t]
+        if t == "C" or mode == 0:
+            return wl, new
+        old = self._old_level(t, wl)
+        if mode == 2:
+            out = np.maximum(old, new) if t == "A" else np.minimum(old, new)
+        else:                                               # ROLL AVG n: W = W_old (n-1)/n + W_new / n
+            n = mode - 3
+            out = old * (n - 1) / n + new / n
+        return wl, np.round(np.where(old <= NO_DATA + 1, new, out), 3)
+
+    # ------------------------------------------------------------ trace modes
+    @property
+    def _calculating(self) -> bool:
+        return 2 <= self._mode["C"] <= 6
+
+    @property
+    def _effect(self) -> bool:
+        return self._mode["C"] == 7 or self._mode["C"] >= 10
+
+    def _swept(self, t: str) -> bool:
+        """The sweep writes into this trace (not FIX, not CALCULATE C)."""
+        return self._mode[t] != 1 and not (t == "C" and self._calculating)
+
+    def _calculated(self) -> tuple[np.ndarray, np.ndarray]:
+        """CALCULATE C from A and B as they are now, on the wavelengths of A (p. 5-82, 5-83)."""
+        (wa, la), (wb, lb) = self._trace("A"), self._trace("B")
+        if not np.array_equal(wa, wb):
+            lb = np.interp(wa, wb, lb, left=NO_DATA, right=NO_DATA) if len(wb) else np.full(len(wa), NO_DATA)
+        return wa, calculate(self._mode["C"], la, lb)
+
+    def _effect_of(self, wl: np.ndarray, level: np.ndarray) -> np.ndarray:
+        """NORMALIZE C: the highest point becomes 0 dB. CURVE FIT C: the fitted curve (p. 5-84, 5-164)."""
+        mode, valid = self._mode["C"], level > NO_DATA + 1
+        if mode == 7:
+            return np.round(np.where(valid, level - level[valid].max(), NO_DATA), 3) if valid.any() else level
+        peaks = mode >= 110
+        fit = curve_fit(wl, level, mode - (110 if peaks else 10), peaks, self._values[c.MODE_DIFFERENCE.code])
+        return level if fit is None else fit
+
+    def _set_mode(self, t: str, mode: int) -> None:
+        if t == "C":
+            if self._calculating:                           # the last result stays as the data of C
+                self._traces["C"] = self._calculated()
+            was_effect = self._effect
+            self._mode["C"] = mode
+            if not self._effect:
+                self._raw_c = None
+            else:
+                if not was_effect:
+                    self._raw_c = self._traces["C"]
+                self._traces["C"] = (self._raw_c[0], self._effect_of(*self._raw_c))
+            if mode != 1:
+                self._c_db = mode in (2, 3, 7)
+        self._mode[t] = mode
+
+    def _fix(self, t: str) -> None:
+        """FIX during a sweep keeps what is drawn. All three FIX: the sweep stops, WARNING (p. 5-74)."""
+        self._traces[t] = self._trace(t)
+        self._set_mode(t, 1)
+        if self._sweep != "STOP" and all(m == 1 for m in self._mode.values()):
+            self._stop()
+            self._set_bits(c.STB_WARN)
+
+    def _copy(self, src: str, dst: str) -> None:
+        """TRACE A→B etc.: the target gets the data and becomes FIX (p. 5-80, 5-81)."""
+        wl, level = self._trace(src)
+        self._set_mode(dst, 1)
+        self._traces[dst] = (wl.copy(), level.copy())
+        if dst == "C":
+            self._c_db = False
+
+    def _set_trace_number(self, name: str, value: float) -> bool:
+        """RAVA / RAVB (2 ... 100) and CVFTC / CVPKC (0 ... 99 dB): a trace mode with a number."""
+        base = c.TRACE_NUMBER_BASE.get(name)
+        if base is None:
+            return False
+        trace = name[-1]                                    # RAVA, RAVB, CVFTC, CVPKC
+        command = next(d for d in c.trace_numbers(trace) if d.code == name)
+        try:
+            number = command.check(value)
+        except c.RangeError:
+            return False
+        if number != int(number):
+            return False
+        self._set_mode(trace, base + int(number))
+        return True
 
     # --------------------------------------------------------------- actions
     def _peak_of_active(self) -> tuple[float, float]:
-        wl, level = self._traces[self._active]
+        wl, level = self._trace(self._active)
         i = int(np.argmax(level))
         return float(wl[i]), float(level[i])
 
@@ -870,4 +1019,6 @@ class Simulator:
     def _clear(self) -> None:
         for t in c.TRACES:
             wl, level = self._traces[t]
-            self._traces[t] = (wl, np.full(len(level), -210.0))
+            self._traces[t] = (wl, np.full(len(level), NO_DATA))
+        if self._raw_c is not None:
+            self._raw_c = self._traces["C"]
