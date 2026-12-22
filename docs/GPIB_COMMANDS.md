@@ -282,6 +282,20 @@ ask the user. (`DFBAN` also returns an SMSR value in its `ANA?` reply.)
 
 `3D`, `ANGL`, `3DRCL`, `ZSCL`, `MEM` (3-D display) are not in Phase 1 (SPEC 3.3).
 
+**Display notes (step 5, part 5):** The label editor keys move a cursor on the analyzer's own screen
+and have no codes: the PC edits the text in a pop-up and sends one `LBL'text'`; an empty text sends
+`LBLCL`. The PC allows printable ASCII only, up to 50 characters, without `'` and comma (they would end
+the text or the command). The manual calls the `LBL?` reply "character string on display" and gives
+no format: the driver takes off quotes and trailing spaces (VERIFY, TEST_CHECKLIST R21).
+UPPER / LOWER HOLD make the traces of that side FIX (p. 5-89). The manual does not say whether they get
+their old mode back when the hold ends; the simulator gives it back (VERIFY, R22). It is also not known
+whether `UHLD1` works in NORMAL display, or whether `SPLIT` sent again while split ends the holds. The
+PC sends neither: the hold keys are in the split menu, and SPLIT DISPLAY pressed while split only opens
+that menu. A new trace side ends the holds with WARNING (p. 5-89). The driver reads the status byte right
+after `ULTRx`, `UHLD`, `LHLD`, `NORMD` and `SPLIT`, so the warning shows at once, not at the next sweep.
+NOISE MSK is a screen function (p. 5-88). Whether `LDATA` is masked too is not known (VERIFY, R23). The
+PC masks the drawing itself, which gives the same picture either way.
+
 ## Memory ([MEMORY], Table 9-2 24/36)
 | Code | Parameter | Meaning | Page | Status |
 |---|---|---|---|---|

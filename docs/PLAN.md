@@ -107,6 +107,11 @@ EFFECT C (NORMALIZE, CURVE FIT, CURVE FIT PK), copies, and the PC's own TRACE LI
 (A-B, B-A, NORMALIZE) is drawn against a sub-scale on the right that the PC scales itself (SUB LOG
 settings are not in Phase 1). Menu keys (sub-menus, RETURN) no longer log "not wired yet".
 Screenshots: `docs/screenshots/step5_trace_calc.png`, `step5_trace_curvefit.png`.
+Part 5 display (done): NORMAL / SPLIT with one graph pane per side, TRACE A / B / C UP LOW,
+UPPER / LOWER HOLD, LABEL (a PC pop-up in place of the analyzer's editor keys), NOISE MSK, MASK LINE
+and GRAPH CLEAR. ROLL AVG starts at 5 (Table 5-3). The PEAK→CENTER key test now waits for the data
+of its own sweep. Before, it could send the key while the sweep was still running.
+Screenshots: `docs/screenshots/step5_display_split.png`, `step5_display_mask.png`.
 Prompt:
 > Wire MARKER, PEAK SEARCH, ANALYSIS, TRACE, DISPLAY, MEMORY, LOCAL per the
 > soft-key table. Show marker readout and analysis results under the display.

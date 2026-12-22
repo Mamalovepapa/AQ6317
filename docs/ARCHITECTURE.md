@@ -76,6 +76,17 @@ read, so it follows a sweep in progress; NORMALIZE and CURVE FIT act at once and
 CURVE FIT is a least-squares quadratic of dB over optical frequency (p. 5-164). FIX of all three
 traces stops the sweep and sets WARN (p. 5-74).
 
+## Display
+The screen has two graph panes (`ui/graph_pane.py`). The lower one is shown only in SPLIT display.
+Each pane has its own level labels, settings bar, wavelength line and sub-scale. It draws the traces
+assigned to its side (`ULTRx?`); in NORMAL display all traces are in the upper pane. Markers are
+drawn in the pane of the active trace. A held pane (UPPER / LOWER HOLD) ignores new settings and data.
+When the hold ends, it takes the newest settings and the data received in the meantime. The label
+(`LBL?`) replaces the title in the top line. NOISE MSK is applied when drawing
+(`graph_pane.noise_masked`): VERT draws points below the mask as no data, HRZN draws them at the mask
+level, and the "NOI MSK" flag shows at the bottom. GRAPH CLEAR is in `TRACE_METHODS`, so the traces are
+read again. `read_state` asks for the split sides and holds only in SPLIT display.
+
 ## Screen edges
 `read_state` reads `STAWL?` and `STPWL?` and works out center and span from them: `SPAN?` has one
 decimal only, so center ± span/2 could be 0.05 nm off.

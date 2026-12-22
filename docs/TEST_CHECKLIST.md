@@ -22,8 +22,9 @@
 | 17 | Save CSV / PNG / FBG report | open correctly |
 | 18 | 30-minute random use | no crash, no errors in log |
 
-Item 12 and the analysis functions are covered by `tests/test_analysis.py`; item 13 and the other
-trace functions by `tests/test_traces.py`.
+Item 12 and the analysis functions are covered by `tests/test_analysis.py`, item 13 and the other
+trace functions by `tests/test_traces.py`, and item 14 and the other display functions by
+`tests/test_display.py`.
 Items 2–8 are covered by automatic tests (`tests/test_keys.py`, `tests/test_worker.py`; item 8 with
 501 points). Random use was run for 90 s, not yet for the 30 minutes of item 18.
 
@@ -50,3 +51,6 @@ Items 2–8 are covered by automatic tests (`tests/test_keys.py`, `tests/test_wo
 | R18 | AUTO ANALYSIS in SINGLE and in REPEAT; then a trace with nothing to analyze | result follows each sweep; note what `ANA?` answers after a failed auto analysis |
 | R19 | TRACE: `MAXA`, `RAVA10`, `A-BC`, `CVFTC20`, `B=A`, each followed by `TRA?`/`TRB?`/`TRC?` | replies 2, 13, 2, 30, 1 (p. 9-23, 9-24); C = A − B as on the screen |
 | R20 | `LDATC` after A-B and after NORMALIZE, in LOG and in LIN scale; CURVE FIT C on a laser line | note the format (dB? ratio in LIN?); does the curve fit use the limit below the peak, and does NORMALIZE wait for the next sweep? |
+| R21 | LABEL from the PC (`LBL'FBG lot 42'`), then `LBL?`; then a label typed on the analyzer with symbols, then `LBL?` | label in the top line of the analyzer screen; note the reply format (quotes? padded to 50?) and which symbols the editor offers |
+| R22 | `SPLIT`, `UHLD1`, `TRA?`, `UHLD0`, `TRA?`; `UHLD1`, then `RAVA10`, then `UHLD0`; `SPLIT` again while held, then `UHLD?`; `NORMD`, then `UHLD1` | note whether the trace mode comes back after the hold, whether a second `SPLIT` ends it, and what `UHLD1` does in NORMAL (WARN?) |
+| R23 | `NMSK-50` with `MSKL0`, then with `MSKL1`; `LDATA` each time | is the data masked too, or only the screen? Masked points: no data (−210 dBm) or the mask level? "NOI MSK" shown at the bottom |
