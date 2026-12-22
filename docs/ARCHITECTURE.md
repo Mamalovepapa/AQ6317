@@ -149,8 +149,34 @@ driver sends the matching `?` query and updates state from the reply
 - Never swallow exceptions silently.
 
 ## Files the app writes
-- `%USERPROFILE%\Documents\AQ6317\` : CSV traces, PNG screens, FBG reports, app log.
-- Settings (last address, demo/GPIB, window size): QSettings.
+- `%USERPROFILE%\Documents\AQ6317\` at first, then the last folder used: CSV traces, PNG screens,
+  FBG reports. The log stays in the Log panel (View > Show log); Phase 1 writes no log file.
+- Settings (last address, demo/GPIB, model, window size, last folder): QSettings.
+- File dialogs are in `ui/files.py` only (tests replace them).
+
+### Trace CSV (`report/trace_csv.py`)
+One trace per file, two columns so Excel shows it as a table:
+```
+AQ6317 trace,A
+Model,AQ6317B
+Saved,2026-12-22 18:15:44
+...                      (data time, label, trace mode, memory, start / stop, RES, SENS, AVG,
+Ref level (dBm),-10.0     ref level, scale: what the PC knows about this data)
+Scale (dB/D),10.0
+Points,1001
+
+Wavelength (nm),Level (dBm)
+1545.000,-65.300
+```
+Levels are written as the analyzer sent them (dB for trace C after A-B, B-A, NORMALIZE;
+−210 = no data). Reading checks that the number of rows equals `Points` and refuses the file
+otherwise (rule 5). Load CSV is view only: nothing is sent to the analyzer.
+
+### FBG report (`report/fbg_report.py`, `ui/report_tab.py`)
+`driver.measure_fbg()`: THRK 1.00 and MODFT 0 if they differ, then `SWTHR3.00` (THRESH at
+3 dB) on the active trace. ANA? gives λc (the middle of the width, p. 8-9) and the FWHM. These
+settings stay on the analyzer. Reflectivity and loss are typed in. The TXT file (CR LF) lists the
+SPEC 3.4 fields; a field with no value is written as "-", never 0.
 
 ## Packaging
 PyInstaller spec with PySide6 + pyqtgraph; exclude unused Qt modules to keep size down.

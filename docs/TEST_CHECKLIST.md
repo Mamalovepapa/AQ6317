@@ -19,14 +19,16 @@
 | 14 | DISPLAY split, label | shown |
 | 15 | MEMORY save/recall | trace restored |
 | 16 | Disabled keys | tooltip "Not in this version" |
-| 17 | Save CSV / PNG / FBG report | open correctly |
+| 17 | Save CSV / PNG / FBG report | open correctly (CSV in Excel, PNG in an image viewer, TXT in Notepad) |
+| 17a | Load CSV, not connected and connected | cyan FILE curve; offline the screen takes the file's range; nothing sent |
+| 17b | FBG report Measure on the FBG spectrum | center ≈ 1550.000 nm, FWHM ≈ 0.206 nm (0.20 nm widened by RES 0.05) |
 | 18 | 30-minute random use | no crash, no errors in log |
 
 Item 12 and the analysis functions are covered by `tests/test_analysis.py`, item 13 and the other
 trace functions by `tests/test_traces.py`, item 14 and the other display functions by
-`tests/test_display.py`, and item 15 by `tests/test_memory.py`.
+`tests/test_display.py`, item 15 by `tests/test_memory.py`, and items 17–17b by `tests/test_files.py`.
 Items 2–8 are covered by automatic tests (`tests/test_keys.py`, `tests/test_worker.py`; item 8 with
-501 points). Random use was run for 90 s, not yet for the 30 minutes of item 18.
+501 points). Item 18: 30 minutes of random use on 2026-12-22 (38,539 actions, no exception).
 
 ## Real instrument (Phase 2)
 | # | Test | Pass when |
@@ -56,3 +58,5 @@ Items 2–8 are covered by automatic tests (`tests/test_keys.py`, `tests/test_wo
 | R23 | `NMSK-50` with `MSKL0`, then with `MSKL1`; `LDATA` each time | is the data masked too, or only the screen? Masked points: no data (−210 dBm) or the mask level? "NOI MSK" shown at the bottom |
 | R24 | `SAVEA5`, `RCLB5`, `TRB?`, `LDATB`; `RCLB` of an empty memory, then serial poll and `WARN?`; `A-BC`, `SAVEC6`, `WRTC`, `RCLC6`, `LDATC` | B = A and the `TRB?` reply (1 = FIX?); WARN set for the empty memory (warning 107?); recalled C in dB again? |
 | R25 | `LMEM5` and `WMEM5` for a full memory and for an empty one | same format as `LDATA` / `WDATA`? What comes back for an empty memory (count 0, no reply, CMDERR)? Needed before the PC can read the analyzer's own memory list |
+| R26 | FBG report Measure on a real grating (`THRK?`, `MODFT?`, `SWTHR3.00`, `ANA?`) | λc and Δλ match the analyzer's own SPEC WD THRESH 3 dB readout; on an older AQ6317, do `THRK?` / `MODFT?` answer? |
+| R27 | `*IDN?` on the unit that arrives; Model set to the other one in Connection settings | the reply's model is used and a warning names both; with no reply the chosen model is used |

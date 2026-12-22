@@ -12,9 +12,9 @@ Holidays skipped: Dec 24, 25, 30, 31, Jan 1. Weekends skipped.
 | 3 Transport, simulator, driver, worker thread | done in demo mode; real GPIB not tested yet | 25% |
 | 4 Wire SWEEP / CENTER / SPAN / LEVEL / SETUP, value-entry pop-up | done in demo mode; BASE LVL and PEAK HOLD MODE greyed (VERIFY) | 15% |
 | 5 Markers, peak search, analysis, trace, display, memory | done in demo mode (all 6 parts); pull request into main still to do | 15% |
-| 6 PC functions: Save CSV / PNG, FBG report | next | 10% |
+| 6 PC functions: Save CSV / PNG, Load CSV, FBG report, model setting | done in demo mode; reflectivity and loss typed in (formula not known) | 10% |
 | 7 Package (.exe) and test | not started | 9% |
-About 80% of Phase 1 is done (estimate by planned hours). Every Phase 1 soft key works in demo mode.
+About 90% of Phase 1 is done (estimate by planned hours). Every Phase 1 soft key works in demo mode.
 Keys still greyed until the real analyzer answers (VERIFY): BASE LVL, PEAK HOLD MODE, SMSR.
 
 Open items:
@@ -22,6 +22,8 @@ Open items:
 - Ask Brian for the AQ6317B datasheet, to check parameter ranges and make the simulator realistic.
 - Ask Brian what the old AQ631xOPT V2 program or the analyzer screen could not do (decides priorities).
 - FBG report fields: SPEC 3.4 is used until Brian answers (OPEN_QUESTIONS 3).
+- FBG reflectivity and loss: typed in until Brian says how the old program worked them out, and
+  whether his gratings are measured in reflection or in transmission (OPEN_QUESTIONS 6).
 
 Each step: give Claude Code the prompt, review the change, run the checks, commit.
 If a step runs late, tell Brian early; do not skip the checks.
@@ -129,6 +131,16 @@ Prompt:
 > SPEC 3.4, values from peak search + spectral width + user fields), command log panel,
 > and the connection dialog (Demo/GPIB, address, model, timeout).
 Check: files open in Excel / Notepad / image viewer. Commit.
+Done in demo mode (branch `feat/step6-pc-functions`):
+- File > Save CSV (one trace, as the analyzer sent it, with a settings block), Save PNG (the
+  screen), Load CSV (view only: a cyan FILE curve; when not connected the screen takes the file's
+  range and conditions), Clear loaded CSV. Files go to Documents\AQ6317 at first.
+- FBG report tab: Measure = SPEC WD THRESH 3.00 dB, K 1.00, MODE FIT OFF on the active trace
+  (center = the middle of the FWHM, p. 8-9). Reflectivity and loss are typed in. Save TXT, Save PNG.
+  A value changed by hand after Measure is reported as "typed in".
+- Connection settings: Model (Auto from *IDN?, AQ6317B, AQ6317), used when *IDN? gets no answer.
+- The command log panel was already there (View > Show log).
+Checks: `tests/test_files.py`; screenshot `docs/screenshots/step6_fbg_report.png`.
 
 ## Step 7 — Package and test (Jan 8–11)
 Prompt:

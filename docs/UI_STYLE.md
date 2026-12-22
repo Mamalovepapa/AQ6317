@@ -36,6 +36,7 @@ O/E Land tunable laser UI (Rev B).
   The active trace is highlighted in the trace status box.
 - Settings and axis values: black text in white boxes.
 - Markers white; line markers dashed #B9BEE8.
+- A trace loaded from a CSV file: #4FC3F7 (cyan), "FILE: name" at the top right of the upper graph.
 - Text: Consolas, 9-20 px, scales with the window.
 
 ## Fonts
