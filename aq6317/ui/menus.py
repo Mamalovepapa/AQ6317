@@ -73,7 +73,7 @@ PARAMETER_MENUS: dict[str, Menu] = {
                              _toggle("PEAK\nBOTTOM", "notch_side", ("PEAK", "BOTTOM")), RETURN]]),
     "SMSR": Menu("SMSR", [[_toggle("SMSR MODE", "smsr_mode", ("1", "2")),
                            _entry("SMSR MASK"), RETURN]]),
-    "POWER": Menu("POWER", [[_entry("PWR OFSET"), RETURN]]),
+    "POWER": Menu("POWER", [[_entry("PWR OFSET", "pwr_offset"), RETURN]]),
 }
 
 CALCULATE_MENU = Menu("CALCULATE C", [[
@@ -122,14 +122,17 @@ def trace_menu(active: str = "A") -> Menu:
 
 
 def analysis_menu(method: str = "ENVELOPE") -> Menu:
-    """[ANALYSIS] (5.1.10). PARAMETER opens the menu of the selected method."""
+    """[ANALYSIS] (5.1.10). PARAMETER opens the menu of the selected width method or ANALYSIS1 kind.
+    FP-LD, DFB-LD and LED have a parameter window instead (not in Phase 1): PARAMETER is greyed."""
     kind = "analysis_kind"
+    parameter = (K("PARAMETER", sub=PARAMETER_MENUS[method]) if method in PARAMETER_MENUS
+                 else _off("PARAMETER"))
     return Menu("ANALYSIS", [[
         _entry("SPEC WD", "spec_width_method", active=(kind, "SPEC WD")),
         _entry("ANALYSIS1", "analysis1", active=(kind, "ANALYSIS1")),
         _off("ANALYSIS2", value="analysis2"),
         _entry("SPEC THR", "spec_threshold"),
-        K("PARAMETER", sub=PARAMETER_MENUS[method]),
+        parameter,
         _toggle("AUTO\nANALYSIS", "auto_analysis"),
         K("ALL MKR\nCLEAR"), _off("SWITCH\nDISPLAY"),
     ]])

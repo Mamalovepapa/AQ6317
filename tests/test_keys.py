@@ -30,7 +30,7 @@ def test_every_wired_key_exists_and_is_enabled():
 
 def test_every_phase1_key_of_the_five_menus_is_wired_or_listed():
     """What is left for step 5 is named here, so nothing is forgotten silently."""
-    left = {("ANALYSIS", "ANALYSIS1"), ("ANALYSIS", "AUTO\nANALYSIS")}          # step 5, part 3b
+    left: set[tuple[str, str]] = set()
     navigation = {"RETURN", "MORE", "PARAMETER"}
     for name in ("SWEEP", *WIRED_MENUS):
         for menu, key in all_keys(MENUS[name]):
@@ -41,7 +41,7 @@ def test_every_phase1_key_of_the_five_menus_is_wired_or_listed():
             assert wired or (menu, key.label) in left, (menu, key.label)
     for menu in PARAMETER_MENUS.values():
         for name, key in all_keys(menu):
-            if key.phase1 and not key.back and name not in ("SMSR", "POWER"):     # SMSR, POWER: part 3b
+            if key.phase1 and not key.back and name != "SMSR":        # SMSR cannot be chosen (VERIFY)
                 assert (name, key.label) in ka.ACTIONS, (name, key.label)
     pulse = [k.label for k in PULSE_MENU.pages[0] if not k.phase1]
     assert pulse == ["PEAK HOLD\nMODE"]                          # reply of PLMOD? is not clear (VERIFY)

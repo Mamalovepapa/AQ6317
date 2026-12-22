@@ -273,7 +273,9 @@ class MainWindow(QMainWindow):
                 bottom = self.state.value_text("search_kind") == "BOTTOM"
                 self.worker.call("execute", c.BOTTOM_SEARCH if bottom else c.PEAK_SEARCH)
             if name == "ANALYSIS" and self.is_connected:        # it also runs the selected analysis (p. 5-42)
-                if self.state.value_text("analysis_kind") == "SPEC WD":
+                if self.state.value_text("analysis_kind") == "ANALYSIS1":
+                    self.worker.call("run_analysis1", self.state.value_text("analysis1"))
+                else:
                     self.worker.call("measure_width", self.state.value_text("spec_width_method"))
         elif name == "LOCAL":
             if self._check_connected():
@@ -364,6 +366,11 @@ class MainWindow(QMainWindow):
                                                c.WIDTH_THRESHOLDS[method][1], self._number_in("spec_threshold"))
                 if value is not None:
                     call("set_spec_threshold", value)
+            case ka.Analysis1():
+                name = value_entry.ask_choice(self, "ANALYSIS1", "Analysis", list(c.ANALYSIS1),
+                                              s.value_text("analysis1"))
+                if name is not None:
+                    call("run_analysis1", name)
 
     def _edge_check(self, command: c.Number):
         """START and STOP must fit each other; the analyzer keeps the one that is not changed."""

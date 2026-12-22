@@ -81,7 +81,7 @@ class InstrumentState:
     key_values: dict[str, str] = field(default_factory=lambda: {
         "sweep_interval": "MINIMUM", "segment_point": "1", "zero_span_time": "MINIMUM",
         "base_level": "0.0mW", "peak_hold": "1ms", "level_digit": "2", "mode_diff": "3.00dB",
-        "spec_width_method": "ENVELOPE", "analysis1": "SMSR", "analysis2": "EDFA NF",
+        "spec_width_method": "ENVELOPE", "analysis1": "POWER", "analysis2": "EDFA NF", "pwr_offset": "0.00dB",
         "spec_threshold": "3.00dB", "noise_mask": "OFF", "roll_avg_a": "100", "roll_avg_b": "100",
         # PARAMETER settings of the width methods: start values printed in the manual (p. 5-49 ... 5-52)
         "env_th1": "3.00dB", "env_th2": "10.00dB", "env_k": "1.00", "thr_th": "10.00dB", "thr_k": "1.00",
@@ -149,15 +149,31 @@ class InstrumentState:
                 before = v
         return rows
 
-    def analysis_rows(self) -> list[tuple[str, str]]:
-        """The data area while an analysis result is shown: (name, value) per row."""
+    def analysis_rows(self) -> list[tuple[str, str, str]]:
+        """The data area while an analysis result is shown: (name, value, second column) per row."""
         if self.analysis is None:
             return []
-        kind, threshold, values = self.analysis
-        rows = [("SPEC WD:", f"{kind}  {threshold:.2f}dB"),
-                ("λc  :", f"{values[0]:.3f}nm"), ("Δλ  :", f"{values[1]:.3f}nm")]
-        if kind in ("ENVELOPE", "THRESH", "PEAK RMS"):         # the manual shows MODE for these
-            rows.append(("MODE:", str(int(values[2]))))
+        kind, threshold, v = self.analysis
+        nm, dbm = (lambda x: f"{x:.3f}nm"), (lambda x: f"{x:.2f}dBm")
+        if kind in commands.WIDTH_METHODS:
+            decimals = commands.WIDTH_THRESHOLDS[kind][1].decimals
+            rows = [("SPEC WD:", f"{kind}  {threshold:.{decimals}f}dB", ""),
+                    ("λc  :", nm(v[0]), ""), ("Δλ  :", nm(v[1]), "")]
+            if kind in ("ENVELOPE", "THRESH", "PEAK RMS"):     # the manual shows MODE for these
+                rows.append(("MODE:", str(int(v[2])), ""))
+            return rows
+        title = ("ANALYSIS1:", kind, "")
+        if kind == "POWER":
+            power = self._power_text(10 ** (v[0] / 10) / 1e3) if self.is_linear else dbm(v[0])
+            return [title, ("POWER:", power, f"OFFSET {self.key_values['pwr_offset']}")]
+        if kind == "DFB-LD":                     # width, peak WL, peak level, mode offset, SMSR
+            return [title, ("PK WL :", nm(v[1]), f"SMSR    : {v[4]:.2f}dB"),
+                    ("PK LVL:", dbm(v[2]), f"MODE OFS: {nm(v[3])}"), ("SPEC WD:", nm(v[0]), "")]
+        # FP-LD, LED: width, peak WL, peak level, mean WL, total power (, modes)
+        rows = [title, ("MEAN WL:", nm(v[3]), f"PK WL : {nm(v[1])}"),
+                ("SPEC WD:", nm(v[0]), f"PK LVL: {dbm(v[2])}"), ("TOTAL  :", dbm(v[4]), "")]
+        if kind == "FP-LD":
+            rows[3] = ("TOTAL  :", dbm(v[4]), f"MODE  : {int(v[5])}")
         return rows
 
     def _level_difference(self, a: float, b: float) -> float:

@@ -12,9 +12,12 @@ format of the manual (Table 9-4) and copies the traps of the real unit:
 - a marker that is not set gets no reply here (CMDERR): the manual does not say what the real
   unit answers, so the driver must never ask.
 - spectral width and notch width follow the algorithms of manual 5.4 (p. 5-179 ... 5-184);
-  when there is nothing to measure the WARN bit is set and there is no result.
-Not simulated yet (PLAN step 5): ANALYSIS1, hold / average / calculated traces, split
-display, label, memory. Those codes set CMDERR here.
+  POWER follows p. 5-44, 5-45; FP-LD, DFB-LD and LED use the default parameters of their
+  windows (p. 5-59). When there is nothing to analyze the WARN bit is set and there is no result.
+- AUTO ANALYSIS repeats the last analysis after each sweep; it and AUTO SEARCH switch each
+  other off (p. 5-48).
+Not simulated yet (PLAN step 5): SMSR, hold / average / calculated traces, split display,
+label, memory. Those codes set CMDERR here.
 """
 
 from __future__ import annotations
@@ -27,7 +30,7 @@ import numpy as np
 
 from aq6317.instrument import commands as c
 
-SPECTRA = ("FBG", "DFB laser", "Broadband", "Notch filter")
+SPECTRA = ("FBG", "DFB laser", "Broadband", "Notch filter", "FP laser")
 SWEEP_SECONDS = 1.2                  # with AVG1; more averages take longer, up to 10 s
 BUFFER = 512
 FLOOR = {"NORM HOLD": -65.0, "NORM AUTO": -67.0, "MID": -72.0,
@@ -39,6 +42,7 @@ _STORED = (                          # settings that only need to be kept and re
     c.WAVELENGTH_BASIS, c.SWEEP_INTERVAL, c.ACTIVE_TRACE, c.X_UNIT,
     c.SWEEP_BETWEEN_MARKERS, c.SEARCH_BETWEEN_MARKERS, c.MULTI_MARKER, c.MARKER_DIFFERENCE,
     c.MARKER_DIGITS, c.MARKER_AUTO_UPDATE, c.MARKER_UNIT, c.AUTO_SEARCH, c.MODE_DIFFERENCE,
+    c.AUTO_ANALYSIS, c.POWER_OFFSET,
     *(d for group in c.WIDTH_PARAMETERS.values() for d in group),
 )
 # Start values of the width settings, as printed on the keys in the manual (p. 5-49 ... 5-52).
@@ -48,6 +52,18 @@ _WIDTH_DEFAULTS = {c.ENVELOPE_TH1: 3.0, c.ENVELOPE_TH2: 10.0, c.ENVELOPE_K: 1.0,
 _WIDTH_CODES = {d.code: method for method, (d, _setting) in c.WIDTH_THRESHOLDS.items() if d is not None}
 _WIDTH_HEADERS = {"ENVELOPE": "SEEN", "THRESH": "SWTH", "RMS": "SWRM", "PEAK RMS": "SWPR", "NOTCH": "SWNC"}
 _CODES_WITH_DIGIT = [d for d in _STORED if d.code[-1].isdigit()]          # ENVT1, ENVT2
+_ANALYSIS1_HEADERS = {"FP-LD": "FPLD", "DFB-LD": "DFB", "LED": "LED"}
+# Default parameters of the FP-LD, DFB-LD and LED windows (p. 5-59); the PC does not change them (Phase 1).
+_FP_LD = {"PRMTH": 20.0, "PRMK": 2.0}                 # SPEC WIDTH and MEAN WL: PK RMS 20 dB, K 2.00
+_FP_LD_MODES = {"PRMTH": 20.0, "PRMK": 1.0}           # MODE NO.: PK RMS 20 dB
+_DFB_LD = {"THRTH": 20.0, "THRK": 1.0, "MODFT": 0}    # X dB WIDTH: THRESH 20 dB, MODE FIT OFF
+_DFB_LD_MASK = 0.0                                     # SMSR1, mask ±0.00 nm
+_LED_WIDTH = {"THRTH": 3.0, "THRK": 1.0, "MODFT": 0}   # SPEC WIDTH: THRESH 3 dB
+_LED_MEAN = {"RMSTH": 20.0, "RMSK": 2.0}               # MEAN WL: RMS 20 dB
+_WINDOW_MODE_DIFF = 3.0
+# Ri of the power formula (p. 5-45) is the "effective resolution": the width of a flat filter that
+# passes the same power. For the Gaussian filter of this simulator that is 1.064 x its FWHM.
+EFFECTIVE_RESOLUTION = float(np.sqrt(np.pi / (4 * np.log(2))))
 _LINE_MARKERS = {1: c.LINE_MARKER_1, 2: c.LINE_MARKER_2, 3: c.LINE_MARKER_3, 4: c.LINE_MARKER_4}
 _LINEAR_REF_CODES = {code: unit_w for _name, unit_w, code in c.POWER_UNITS}
 
@@ -70,6 +86,9 @@ def spectrum_dbm(kind: str, wl: np.ndarray, resolution: float, floor: float,
                  + _peak(wl, 1549.02, width(0.001), -40) + _peak(wl, 1551.22, width(0.001), -40))
     elif kind == "Broadband":
         power = _peak(wl, 1550.0, width(40), -30)
+    elif kind == "FP laser":                           # modes every 0.8 nm under a 4 nm wide envelope
+        power = sum(_peak(wl, m, width(0.001), -10 - 12 * ((m - 1550.0) / 4.0) ** 2)
+                    for m in np.arange(1550.0 - 4.8, 1550.0 + 4.81, 0.8))
     elif kind == "Notch filter":                       # broadband light through a 0.4 nm notch
         dip = np.exp(-4 * np.log(2) * ((wl - 1550.0) / width(0.40)) ** 2)
         power = _peak(wl, 1550.0, width(40), -30) * (1 - 0.99 * dip)
@@ -229,6 +248,7 @@ class Simulator:
         self._search_kind = "PEAK"
         self._decimals = 2                                 # LDTDIG
         self._analysis: tuple[str, str] | None = None      # (header, values) of the last analysis
+        self._selected: str | None = None                  # the last analysis run: AUTO ANALYSIS repeats it
 
         self._sweep = "STOP"
         self._t0 = 0.0                                     # start of the current sweep
@@ -284,6 +304,7 @@ class Simulator:
             c.PEAK_SEARCH: lambda: self._search("PEAK"), c.BOTTOM_SEARCH: lambda: self._search("BOTTOM"),
             c.NEXT_SEARCH: lambda: self._next_search(0), c.NEXT_RIGHT: lambda: self._next_search(1),
             c.NEXT_LEFT: lambda: self._next_search(-1),
+            **{code: (lambda kind=kind: self._analyze(kind)) for kind, code in c.ANALYSIS1.items()},
         }
         for decimals, code in c.LEVEL_DECIMALS.items():
             actions[code] = put("_decimals", decimals)
@@ -437,8 +458,81 @@ class Simulator:
         except c.RangeError:
             return False
         self._values[c.SPECTRAL_WIDTH.code] = c.WIDTH_METHODS.index(method)
-        self._measure_width(method)
+        self._analyze(method)
         return True
+
+    def _analyze(self, kind: str) -> None:
+        """Run a width method or an ANALYSIS1 kind; it becomes the one AUTO ANALYSIS repeats."""
+        self._selected = kind
+        if kind in c.WIDTH_METHODS:
+            self._measure_width(kind)
+            return
+        wl, level = self._trace(self._active)              # FP-LD, DFB-LD, LED: the whole trace (p. 5-46)
+        found = self._power() if kind == "POWER" else self._analysis1(kind, wl, level)
+        if found is None:
+            self._analysis = None
+            self._set_bits(c.STB_WARN)
+        else:
+            self._analysis = found
+
+    def _power(self) -> tuple[str, str] | None:
+        """P = S x Σ(Pi / Ri) + offset (p. 5-45). Between L1 and L2 with SEARCH L1-L2, else the screen;
+        with only one of them set, from it to the edge of the screen (Fig. 5-1)."""
+        low = high = None
+        if self._values[c.SEARCH_BETWEEN_MARKERS.code]:
+            ends = [self._lines.get(1), self._lines.get(2)]
+            if all(e is not None for e in ends):
+                ends.sort()
+            low, high = ends
+            if all(e is not None and not self._start_wl <= e <= self._stop_wl for e in ends):
+                return None                                 # both out of the screen: no data (p. 5-44)
+        dbm = self._integrated(*self._screen_part(low, high))
+        if dbm is None:
+            return None
+        dbm += self._values[c.POWER_OFFSET.code]
+        if self._linear:
+            return "PLNW", f"{10 ** (dbm / 10) / 1e3:.3E}"
+        return "PDBM", self._dbm_text(dbm)
+
+    def _integrated(self, wl: np.ndarray, level: np.ndarray) -> float | None:
+        if len(wl) == 0:
+            return None
+        step = self._values[c.SPAN.code] / max(1, len(self._trace(self._active)[0]) - 1)   # SPAN / (points - 1)
+        ri = EFFECTIVE_RESOLUTION * self._values[c.RESOLUTION.code]
+        total = step * float((10 ** (level / 10) / ri).sum())
+        return 10 * np.log10(total) if total > 0 else None
+
+    def _analysis1(self, kind: str, wl: np.ndarray, level: np.ndarray) -> tuple[str, str] | None:
+        if len(wl) < 3:
+            return None
+        top = int(np.argmax(level))
+        peak = f"{wl[top]:08.3f},{self._dbm_text(level[top])}"
+        total = self._integrated(wl, level)                  # OFST LEVEL 0.00 dB
+        if kind == "FP-LD":
+            width = spectral_width("PEAK RMS", wl, level, _FP_LD, _WINDOW_MODE_DIFF)
+            count = spectral_width("PEAK RMS", wl, level, _FP_LD_MODES, _WINDOW_MODE_DIFF)
+            if width is None or count is None or total is None:
+                return None
+            text = f"{width[1]:08.3f},{peak},{width[0]:08.3f},{self._dbm_text(total)},{count[2]:04d}"
+        elif kind == "DFB-LD":
+            width = spectral_width("THRESH", wl, level, _DFB_LD, _WINDOW_MODE_DIFF)
+            side = [i for i in set(modes(level, _WINDOW_MODE_DIFF)) | {top}
+                    if i != top and abs(wl[i] - wl[top]) > _DFB_LD_MASK]
+            if width is None or not side:
+                return None                                  # SMSR1 needs a second mode peak
+            second = max(side, key=lambda i: level[i])
+            text = (f"{width[1]:08.3f},{peak},{abs(wl[second] - wl[top]):08.3f},"
+                    f"{self._dbm_text(level[top] - level[second])}")
+        else:                                                # LED
+            width = spectral_width("THRESH", wl, level, _LED_WIDTH, _WINDOW_MODE_DIFF)
+            mean = spectral_width("RMS", wl, level, _LED_MEAN, _WINDOW_MODE_DIFF)
+            if width is None or mean is None or total is None:
+                return None
+            text = f"{width[1]:08.3f},{peak},{mean[0]:08.3f},{self._dbm_text(total)}"
+        return _ANALYSIS1_HEADERS[kind], text
+
+    def _dbm_text(self, dbm: float) -> str:
+        return f"{dbm:+0{5 + self._decimals}.{self._decimals}f}"
 
     def _measure_width(self, method: str) -> None:
         """On the visible part of the active trace."""
@@ -540,11 +634,12 @@ class Simulator:
 
     def _lines_to_span(self) -> None:
         try:
-            center, span = c.check_edges(*sorted((self._lines[1], self._lines[2])))
+            start, stop = sorted((self._lines[1], self._lines[2]))
+            c.check_edges(start, stop)
         except (KeyError, c.RangeError):
             self._set_bits(c.STB_WARN)
             return
-        self._values[c.CENTER.code], self._values[c.SPAN.code] = center, span
+        self._keep_edges(start, stop)
 
     def _store(self, d, value: float) -> bool:
         if isinstance(d, c.Toggle):
@@ -556,6 +651,10 @@ class Simulator:
             except c.RangeError:
                 return False
         self._values[d.code] = value
+        if value and d is c.AUTO_ANALYSIS:                 # the two clear each other (p. 5-48)
+            self._values[c.AUTO_SEARCH.code] = 0
+        elif value and d is c.AUTO_SEARCH:
+            self._values[c.AUTO_ANALYSIS.code] = 0
         return True
 
     def _set_level(self, name: str, value: float) -> bool:
@@ -631,11 +730,15 @@ class Simulator:
         """START keeps STOP and the other way round; center and span follow (p. 5-9)."""
         start, stop = (value, self._stop_wl) if name == c.START.code else (self._start_wl, value)
         try:
-            center, span = c.check_edges(start, stop)
+            c.check_edges(start, stop)
         except c.RangeError:
             return False
-        self._values[c.CENTER.code], self._values[c.SPAN.code] = center, span
+        self._keep_edges(c.START.check(start), c.STOP.check(stop))
         return True
+
+    def _keep_edges(self, start: float, stop: float) -> None:
+        """The analyzer keeps the edges exactly; CTRWL? and SPAN? only show them rounded."""
+        self._values[c.CENTER.code], self._values[c.SPAN.code] = (start + stop) / 2, stop - start
 
     def _set_bits(self, bits: int) -> None:
         if self._srq:
@@ -707,6 +810,8 @@ class Simulator:
             self._fixed_markers = {n: (nm, self._level_at(nm)) for n, (nm, _old) in self._fixed_markers.items()}
         if self._values[c.AUTO_SEARCH.code]:
             self._search(self._search_kind)
+        if self._values[c.AUTO_ANALYSIS.code] and self._selected:
+            self._analyze(self._selected)
         if self._values[c.AUTO_CENTER.code]:
             self._peak_to_center()
         if self._values[c.AUTO_REF.code]:
@@ -757,7 +862,7 @@ class Simulator:
         """AUTO finds the signal, chooses the settings and repeats."""
         center, span, ref = {"FBG": (1550.0, 5.0, -10.0), "DFB laser": (1550.1, 5.0, 0.0),
                              "Broadband": (1550.0, 200.0, -20.0),
-                             "Notch filter": (1550.0, 5.0, -20.0)}[self.spectrum]
+                             "Notch filter": (1550.0, 5.0, -20.0), "FP laser": (1550.0, 12.0, -10.0)}[self.spectrum]
         self._values.update({c.CENTER.code: center, c.SPAN.code: span})
         self._ref_dbm, self._log_scale, self._linear = ref, 10.0, False
         self._start("AUTO")

@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
 )
 
+from aq6317.instrument import commands as c
 from aq6317.model.state import (
     HORIZONTAL_DIVISIONS, LIN_DIVISIONS, LOG_DIVISIONS, TRACES, InstrumentState,
 )
@@ -368,24 +369,26 @@ class SpectrumDisplay(QFrame):
         result = state.analysis_rows()
         if result:                           # the analyzer shows the result instead of the markers
             for i in range(MARKER_ROWS):
-                name, value = result[i] if i < len(result) else ("", "")
+                name, value, second = result[i] if i < len(result) else ("", "", "")
                 self.marker_names[i].setText(name)
                 self.marker_labels[i].setText(value)
-                self.marker_diffs[i].setText("")
+                self.marker_diffs[i].setText(second)
         else:
             self._show_marker_rows(state, rows, moving)
-        if state.analysis is not None:
+        width_result = state.analysis is not None and state.analysis.kind in c.WIDTH_METHODS
+        if width_result:
             center, width = state.analysis.values[:2]
             for line, x in zip(self.width_markers, (center - width / 2, center + width / 2)):
                 line.setValue(x)
         for line in self.width_markers:
-            line.setVisible(state.analysis is not None)
+            line.setVisible(width_result)
 
         def height(dbm: float) -> float:
             """A marker above or below the screen is drawn at the edge; its value stays right (p. 5-39)."""
             return min(self._axis.top, max(self._axis.bottom, float(self._y(dbm))))
 
-        flags = [text for option, text in (("sweep_mkr", "SWP 1-2"), ("auto_search", "AUT SRC"), ("search_l1l2", "SRC 1-2"))
+        flags = [text for option, text in (("sweep_mkr", "SWP 1-2"), ("auto_search", "AUT SRC"),
+                                           ("auto_analysis", "AUT ANA"), ("search_l1l2", "SRC 1-2"))
                  if state.options[option] == "ON"]
         self.lbl_flags.setText("  ".join(flags) and f" {'  '.join(flags)} ")
         self.lbl_flags.setVisible(bool(flags))

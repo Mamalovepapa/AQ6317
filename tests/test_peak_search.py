@@ -104,6 +104,8 @@ def test_a_marker_cleared_on_the_analyzer_is_forgotten():
     rig.sim._clear_markers()                                          # somebody pressed ALL MKR CLEAR there
     assert rig.osa.read_state()["markers"] == {}
     assert "no longer set" in rig.warnings[-1]
+    rig.osa.poll()
+    assert not [w for w in rig.warnings if "CMDERR" in w]              # "no reply" was said already
     rig.io.clear()
     rig.osa.read_state()
     assert not [line for line in rig.io if line.startswith("MKR?")]

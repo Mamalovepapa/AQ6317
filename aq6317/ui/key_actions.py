@@ -94,7 +94,12 @@ class Threshold:
     """SPEC THR: the threshold of the selected width method; the analyzer measures at once."""
 
 
-Action = Entry | Pick | Flip | Run | Set | Select | Pulse | Do | Ask | Digits | Method | Threshold
+@dataclass(frozen=True)
+class Analysis1:
+    """ANALYSIS1: choose POWER, FP-LD, DFB-LD or LED; the analyzer analyzes at once."""
+
+
+Action = Entry | Pick | Flip | Run | Set | Select | Pulse | Do | Ask | Digits | Method | Threshold | Analysis1
 
 # CENTER 1-6 presets: the values shown on the keys in menus.py
 CENTER_PRESETS = {"CENTER 1\n1310.00nm": 1310.00, "CENTER 2\n1550.00nm": 1550.00,
@@ -163,6 +168,9 @@ ACTIONS: dict[tuple[str, str], Action] = {
     # [ANALYSIS] spectral width, and the PARAMETER menu of each method
     ("ANALYSIS", "SPEC WD"): Method(),
     ("ANALYSIS", "SPEC THR"): Threshold(),
+    ("ANALYSIS", "ANALYSIS1"): Analysis1(),
+    ("ANALYSIS", "AUTO\nANALYSIS"): Flip(c.AUTO_ANALYSIS, "auto_analysis"),
+    ("POWER", "PWR OFSET"): Entry(c.POWER_OFFSET, "Power offset", "pwr_offset"),
     ("ENVELOPE", "ENV TH1"): Entry(c.ENVELOPE_TH1, "Envelope threshold TH1", "env_th1"),
     ("ENVELOPE", "ENV TH2"): Entry(c.ENVELOPE_TH2, "Envelope limit TH2", "env_th2"),
     ("ENVELOPE", "ENV K"): Entry(c.ENVELOPE_K, "Envelope magnification K", "env_k"),

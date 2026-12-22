@@ -275,7 +275,9 @@ WIDTH_PARAMETERS = {"ENVELOPE": (ENVELOPE_TH1, ENVELOPE_TH2, ENVELOPE_K),
                     "PEAK RMS": (PEAK_RMS_TH, PEAK_RMS_K), "NOTCH": (NOTCH_TH, NOTCH_SIDE)}
 SMSR_MASK = Number("SSMSK", 0, 99.99, 2, "nm")
 POWER, FP_LD, DFB_LD, LED = "PWR", "FPAN", "DFBAN", "LEDAN"
-POWER_OFFSET = Number("POFS", -10, 10, 2, "dB")
+# ANALYSIS1 choices of Phase 1: SMSR is left out (VERIFY), PMD is not in Phase 1.
+ANALYSIS1 = {"POWER": POWER, "FP-LD": FP_LD, "DFB-LD": DFB_LD, "LED": LED}
+POWER_OFFSET = Number("POFS", -10, 10, 2, "dB", label="PWR OFSET")
 AUTO_ANALYSIS = Toggle("ATANA")
 ANALYSIS_QUERY = "ANA?"
 

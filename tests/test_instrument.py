@@ -295,7 +295,7 @@ def test_spectra(spectrum, peak_nm, peak_dbm):
     if spectrum != "Broadband":
         assert t.wavelength[i] == pytest.approx(peak_nm, abs=0.011)
         assert np.median(t.level) == pytest.approx(-65, abs=0.5)
-    assert set(SPECTRA) == {"FBG", "DFB laser", "Broadband", "Notch filter"}
+    assert set(SPECTRA) == {"FBG", "DFB laser", "Broadband", "Notch filter", "FP laser"}
 
 
 def test_fbg_width_is_about_0_2_nm(rig):

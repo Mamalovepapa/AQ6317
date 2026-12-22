@@ -26,9 +26,14 @@ class InstrumentError(Exception):
 
 class AnalysisResult(NamedTuple):
     """The last analysis run from the PC, as `ANA?` gave it."""
-    kind: str                        # "ENVELOPE", "THRESH", "RMS", "PEAK RMS", "NOTCH"
-    threshold: float                 # dB: TH of the method (envelope: TH1)
-    values: tuple[float, ...]        # width: mean nm, width nm, modes; notch: center nm, width nm
+    kind: str                        # a width method (ENVELOPE ... NOTCH) or an ANALYSIS1 kind (POWER ...)
+    threshold: float | None          # dB: TH of the width method (envelope: TH1); None for ANALYSIS1
+    values: tuple[float, ...]        # in the order of the ANA? reply (GPIB_COMMANDS.md "ANA? replies");
+                                     # POWER: power in dBm (converted from W in linear scale)
+
+
+# Fields of the ANA? reply of each ANALYSIS1 kind (Table 9-4 5/17, 12/17, 13/17).
+ANALYSIS1_FIELDS = {"POWER": 1, "FP-LD": 6, "DFB-LD": 5, "LED": 5}
 
 
 # Soft-key value ids (model/state.py) of the PARAMETER settings.
@@ -146,6 +151,7 @@ class AQ6317:
         try:
             reply = self._query(c.IDENTIFY, IDENTIFY_TIMEOUT_MS)
         except TransportTimeout:
+            self._after_no_reply()
             self._warn("No answer to *IDN? (normal for some older units); model not known")
             return "AQ6317 (not identified)"
         fields = [f.strip() for f in reply.split(",")]
@@ -243,14 +249,32 @@ class AQ6317:
         self._nm_sent = False
         self._auto_update = False
         self._auto_search = False
+        self._guessed = False           # moving marker assumed from AUTO SEARCH in REPEAT, not yet seen
         self._analysis: AnalysisResult | None = None
+        self._selected: str | None = None   # the analysis last run from the PC (AUTO ANALYSIS repeats it)
+        self._auto_analysis = False
+        self._result_due = False        # a sweep ended with AUTO ANALYSIS: read ANA? again
+        self._auto_failed = False       # AUTO ANALYSIS gave no result: stop asking until the next sweep end
 
     def _sweep_done(self) -> None:
-        """AUTO SEARCH: the analyzer has set the moving marker itself at the end of the sweep."""
+        """A sweep has ended: AUTO SEARCH set the moving marker, AUTO ANALYSIS made a new result."""
         if self._auto_search:
             self._marker_unit_nm()
             self._moving = True
             self._analysis = None
+        if self._auto_analysis and self._selected:
+            self._result_due, self._auto_failed = True, False
+
+    def _sweeps_running(self) -> None:
+        """REPEAT / AUTO: the next sweep clears DT RDY at once (p. 9-60), so a sweep end is never
+        seen. Assume one happened: look for the AUTO SEARCH marker and the AUTO ANALYSIS result."""
+        if self._auto_search:
+            self._analysis = None                    # each sweep's search puts the marker in the data area
+            if not self._moving:
+                self._marker_unit_nm()
+                self._moving = self._guessed = True
+        if self._auto_analysis and self._selected and not self._auto_failed:
+            self._result_due = True
 
     def _need_marker(self) -> None:
         if not self._moving:
@@ -281,6 +305,7 @@ class AQ6317:
         self._write(text)
         n = int(number)
         self._fixed[n] = self._read_marker(c.fixed_marker_query(n))
+        self._analysis = None                        # the data area shows the markers again
 
     def set_marker_1_2(self) -> None:
         """SET MARKER 1&2: number 1 if it is free, else number 2 (manual p. 5-33 (4))."""
@@ -292,6 +317,7 @@ class AQ6317:
             raise InstrumentError(f"Marker {int(number)} is not set")
         self._write(text)
         del self._fixed[int(number)]
+        self._analysis = None
 
     def clear_markers(self) -> None:
         """Moving marker and all fixed markers."""
@@ -322,19 +348,23 @@ class AQ6317:
     def _read_marker(self, query: str) -> tuple[float, float]:
         return parse_marker(self._query(query), query)
 
-    def _marker_or_gone(self, query: str) -> tuple[float, float] | None:
-        """None = no reply: the marker was cleared on the analyzer itself. Do not ask for it again."""
+    def _marker_or_gone(self, query: str, quiet: bool = False) -> tuple[float, float] | None:
+        """None = no reply: the marker was cleared on the analyzer itself. Do not ask for it again.
+        quiet: the marker was only assumed (AUTO SEARCH in REPEAT), so no reply is no surprise."""
         try:
             return self._read_marker(query)
         except TransportTimeout:
-            self._warn(f"{query}: no reply. The marker is no longer set on the analyzer")
+            self._after_no_reply()
+            if not quiet:
+                self._warn(f"{query}: no reply. The marker is no longer set on the analyzer")
             return None
 
     def read_markers(self, all_fixed: bool = True) -> dict[str, Any]:
         """Markers as fields of InstrumentState. A fixed marker changes only with MKR AUTO UPDATE."""
         markers: dict[str, tuple[float, float]] = {}
         if self._moving:
-            value = self._marker_or_gone(c.MARKER_QUERY)
+            value = self._marker_or_gone(c.MARKER_QUERY, quiet=self._guessed)
+            self._guessed = False
             if value is None:
                 self._moving = False
             else:
@@ -350,11 +380,13 @@ class AQ6317:
         return {"markers": markers, "line_markers": lines}
 
     # ------------------------------------------------------------------ analysis
+    # The manual does not say what `ANA?` answers before any analysis or after a failed one, so
+    # it is asked only after an analysis that this program ran (or AUTO ANALYSIS repeated).
     def measure_width(self, method: str) -> AnalysisResult:
         """SPEC WD: choose the method (ENVELOPE ... NOTCH); the analyzer measures at once."""
         if method not in c.WIDTH_METHODS:
             raise c.RangeError(f"spectral width method {method!r} is not one of {', '.join(c.WIDTH_METHODS)}")
-        return self._run_width(method, c.SPECTRAL_WIDTH.set(c.WIDTH_METHODS.index(method)))
+        return self._run(method, c.SPECTRAL_WIDTH.set(c.WIDTH_METHODS.index(method)))
 
     def set_spec_threshold(self, value: float) -> AnalysisResult:
         """SPEC THR: the threshold of the selected method, then measure (p. 5-48)."""
@@ -363,12 +395,18 @@ class AQ6317:
         wanted = setting.check(value)                # raises RangeError before sending
         if code is None:                             # NOTCH: no code that sets and measures
             self.set_number(c.NOTCH_TH, wanted)
-            result = self._run_width(method, c.SPECTRAL_WIDTH.set(c.WIDTH_METHODS.index(method)))
+            result = self._run(method, c.SPECTRAL_WIDTH.set(c.WIDTH_METHODS.index(method)))
         else:
-            result = self._run_width(method, code.set(wanted))
+            result = self._run(method, code.set(wanted))
             if abs(result.threshold - wanted) > 0.5 * 10 ** -setting.decimals + 1e-9:
                 self._warn(f"SPEC THR: asked for {wanted:g}, the analyzer uses {result.threshold:g} dB")
         return result
+
+    def run_analysis1(self, kind: str) -> AnalysisResult:
+        """ANALYSIS1 POWER, FP-LD, DFB-LD or LED on the active trace."""
+        if kind not in c.ANALYSIS1:
+            raise c.RangeError(f"ANALYSIS1 {kind!r} is not one of {', '.join(c.ANALYSIS1)}")
+        return self._run(kind, c.ANALYSIS1[kind])
 
     def width_method(self) -> str:
         reply = int(self._number(c.SPECTRAL_WIDTH.query))
@@ -376,22 +414,51 @@ class AQ6317:
             raise InstrumentError(f"{c.SPECTRAL_WIDTH.query}: unexpected reply {reply}")
         return c.WIDTH_METHODS[reply]
 
-    def _run_width(self, method: str, text: str) -> AnalysisResult:
-        """Send the code that measures, then read the result.
+    def _run(self, kind: str, text: str) -> AnalysisResult:
+        """Send the code that analyzes, then read the result.
 
-        The threshold query comes first: the analyzer works through its input in order, so after
-        that reply the measurement is done and a WARN bit (nothing to measure) is already set."""
+        SWEEP? comes first: the analyzer works through its input in order, so after that reply the
+        analysis is done and a WARN bit (nothing to analyze) is already set."""
+        name = f"SPEC WD {kind}" if kind in c.WIDTH_METHODS else f"ANALYSIS1 {kind}"
         self._analysis = None
+        self._held |= self.poll() & c.STB_DT_RDY     # old bits must not be taken for this analysis
         self._marker_unit_nm()                       # ANA? gives THz when the marker is in THz
         self._write(text)
-        threshold = self._number(c.WIDTH_THRESHOLDS[method][1].query)
+        self.sweep_state()
         stb = self.poll()
         self._held |= stb & c.STB_DT_RDY             # a sweep end belongs to the sweep watcher
-        if stb & (c.STB_WARN | c.STB_CMDERR):
-            raise InstrumentError(f"SPEC WD {method}: no result. The trace has no width at this threshold")
-        values = parse_fields(self._query(c.ANALYSIS_QUERY), 2 if method == "NOTCH" else 3, c.ANALYSIS_QUERY)
-        self._analysis = AnalysisResult(method, threshold, values)
+        if stb & c.STB_CMDERR:
+            raise InstrumentError(f"{name}: the analyzer refused {text} (command error)")
+        if stb & c.STB_WARN:
+            why = "no width at this threshold" if kind in c.WIDTH_METHODS else "nothing to analyze"
+            raise InstrumentError(f"{name}: no result. The trace has {why}")
+        self._selected = kind
+        self._result_due = self._auto_failed = False
+        self._analysis = self._read_result(kind)
         return self._analysis
+
+    def _read_result(self, kind: str) -> AnalysisResult:
+        if kind in c.WIDTH_METHODS:
+            threshold = self._number(c.WIDTH_THRESHOLDS[kind][1].query)
+            values = parse_fields(self._query(c.ANALYSIS_QUERY), 2 if kind == "NOTCH" else 3, c.ANALYSIS_QUERY)
+            return AnalysisResult(kind, threshold, values)
+        reply = self._query(c.ANALYSIS_QUERY)
+        if kind == "POWER":                          # PDBM ±***.** or PLNW *.***E±** (W)
+            return AnalysisResult(kind, None, (parse_level(reply.strip(), c.ANALYSIS_QUERY),))
+        return AnalysisResult(kind, None, parse_fields(reply, ANALYSIS1_FIELDS[kind], c.ANALYSIS_QUERY))
+
+    def _auto_result(self) -> None:
+        """AUTO ANALYSIS: the analyzer ran the selected analysis again after the sweep."""
+        if not self._result_due or self._selected is None:
+            return
+        self._result_due = False
+        try:
+            self._analysis = self._read_result(self._selected)
+        except (TransportTimeout, InstrumentError) as e:
+            if isinstance(e, TransportTimeout):
+                self._after_no_reply()
+            self._analysis, self._auto_failed = None, True
+            self._warn(f"AUTO ANALYSIS: no result after the sweep ({e})")
 
     def _read_width_settings(self, key_values: dict[str, str], options: dict[str, str]) -> None:
         """The method and the settings of its PARAMETER menu (only that one: fewer queries)."""
@@ -411,6 +478,7 @@ class AQ6317:
             try:
                 number = self._number(d.query)
             except TransportTimeout:
+                self._after_no_reply()
                 self._unsupported.add(d.query)
                 self._warn(f"{d.query}: no reply, not supported by this analyzer")
                 continue
@@ -421,10 +489,16 @@ class AQ6317:
     def set_toggle(self, command: c.Toggle, name: str) -> None:
         if name == "ON" and command in (c.SWEEP_BETWEEN_MARKERS, c.SEARCH_BETWEEN_MARKERS):
             self._need_lines()
+        if name == "ON" and command is c.AUTO_ANALYSIS and self._selected is None:
+            raise InstrumentError("Run SPEC WD or ANALYSIS1 first: AUTO ANALYSIS repeats it after each sweep")
         self._write(command.set(name))
         actual = int(self._number(command.query))
         if actual != command.names.index(name):
             self._warn(f"{command.code}: the analyzer did not accept {name}")
+        if command is c.AUTO_ANALYSIS:               # it switches AUTO SEARCH off and back (p. 5-48)
+            self._auto_analysis, self._auto_failed = bool(actual), False
+        elif command is c.AUTO_SEARCH:
+            self._auto_search = bool(actual)
 
     def set_choice(self, command: c.Choice, name: str) -> None:
         self._write(command.set(name))
@@ -438,10 +512,15 @@ class AQ6317:
         quick=True asks only what can change by itself during a sweep (AUTO CENTER, AUTO REF
         LEVEL): sweep state, center, span, level. That keeps the live refresh short.
         """
+        # The screen edges, not center and span: SPAN? has one decimal only, which would move the
+        # edges by up to 0.05 nm. STAWL? and STPWL? have two.
+        start, stop = self._number(c.START.query), self._number(c.STOP.query)
         state: dict[str, Any] = {
-            "center_nm": self._number(c.CENTER.query), "span_nm": self._number(c.SPAN.query),
+            "center_nm": round((start + stop) / 2, 3), "span_nm": round(stop - start, 3),
             "sweep_state": self.sweep_state(),
         }
+        if state["sweep_state"] in ("REPEAT", "AUTO"):
+            self._sweeps_running()
         options: dict[str, str] = {}
 
         scale = self._number(c.LOG_SCALE.query)      # 0 = linear scale
@@ -451,6 +530,7 @@ class AQ6317:
         state["ref_level_w"] = self._ref_level_w()
         state["ref_level_dbm"] = round(float(watts_to_dbm(state["ref_level_w"])), 1)
         state.update(self.read_markers(all_fixed=not quick or self._auto_update))
+        self._auto_result()
         state["analysis"] = self._analysis
         if quick:
             return {**state, "options": options}
@@ -472,12 +552,13 @@ class AQ6317:
                                 ("search_l1l2", c.SEARCH_BETWEEN_MARKERS),
                                 ("multi_marker", c.MULTI_MARKER), ("marker_diff", c.MARKER_DIFFERENCE),
                                 ("marker_update", c.MARKER_AUTO_UPDATE),
-                                ("auto_search", c.AUTO_SEARCH)):
+                                ("auto_search", c.AUTO_SEARCH), ("auto_analysis", c.AUTO_ANALYSIS)):
             value = self._optional(command.query)
             if value is not None:
                 options[option] = command.names[1 if value else 0]
         self._auto_update = options.get("marker_update") == "ON"
         self._auto_search = options.get("auto_search") == "ON"
+        self._auto_analysis = options.get("auto_analysis") == "ON"
         kind = self._optional(c.SEARCH_KIND_QUERY)
         if kind in c.SEARCH_KINDS:
             options["search_kind"] = c.SEARCH_KINDS[kind]
@@ -497,6 +578,12 @@ class AQ6317:
             key_values["level_digit"] = str(digits + 1)
         key_values["mode_diff"] = f"{self._number(c.MODE_DIFFERENCE.query):.2f}dB"
         self._read_width_settings(key_values, options)
+        if self._selected in c.ANALYSIS1:              # the analyzer has no query for this choice
+            options["analysis_kind"], key_values["analysis1"] = "ANALYSIS1", self._selected
+        elif self._selected is not None:
+            options["analysis_kind"] = "SPEC WD"
+        if self._selected == "POWER":
+            key_values["pwr_offset"] = f"{self._number(c.POWER_OFFSET.query):.2f}dB"
         active = self._optional(c.ACTIVE_TRACE.query)
         if active is not None and 0 <= active < len(c.TRACES):
             options["active_trace"] = c.TRACES[active]
@@ -616,6 +703,14 @@ class AQ6317:
         self._log(f"{text} -> {shown.strip()}")
         return reply
 
+    def _after_no_reply(self) -> None:
+        """A query the analyzer cannot answer also sets CMDERR. The caller reports it as "no reply",
+        so drop that bit (no second message from poll). The other bits are kept for poll()."""
+        try:
+            self._held |= self._t.read_stb() & ~c.STB_CMDERR
+        except TransportTimeout:
+            pass
+
     def _number(self, query: str) -> float:
         return parse_number(self._query(query), query)
 
@@ -626,6 +721,7 @@ class AQ6317:
         try:
             return int(self._number(query))
         except TransportTimeout:
+            self._after_no_reply()
             self._unsupported.add(query)
             self._warn(f"{query}: no reply, not supported by this analyzer")
             return None
