@@ -29,7 +29,7 @@ from aq6317.instrument.transport import create_transport
 from aq6317.instrument.worker import InstrumentWorker
 from aq6317.model.state import TRACES, InstrumentState
 from aq6317.report.trace_csv import TraceFile, TraceFileError, read_trace, write_trace
-from aq6317.ui.connection_dialog import ConnectionDialog, ConnectionSettings
+from aq6317.ui.connection_dialog import MAX_BOARD, ConnectionDialog, ConnectionSettings
 from aq6317.ui.display import SpectrumDisplay
 from aq6317.ui.front_panel import FrontPanel
 from aq6317.ui.function_keys import FunctionKeyBar, build_key_menu
@@ -250,8 +250,8 @@ class MainWindow(QMainWindow):
         self.trace_book.clear()
         self.memory_book.clear()                  # what the PC saved: known for this connection only
         self.log(f"Connecting to {s.target} ...")
-        self.worker.connect_instrument(create_transport(s.demo, s.spectrum), s.address, s.timeout_s * 1000,
-                                       "" if s.demo else s.model)
+        self.worker.connect_instrument(create_transport(s.demo, s.spectrum, s.board), s.address,
+                                       s.timeout_s * 1000, "" if s.demo else s.model)
 
     def disconnect_instrument(self) -> None:
         self.worker.disconnect_instrument()
@@ -733,12 +733,14 @@ class MainWindow(QMainWindow):
             min(30, max(0, s.value("connection/address", default.address, type=int))),
             min(120, max(1, s.value("connection/timeout_s", default.timeout_s, type=int))),
             saved_spectrum if saved_spectrum in SPECTRA else default.spectrum,
-            saved_model if saved_model in MODELS else default.model)
+            saved_model if saved_model in MODELS else default.model,
+            min(MAX_BOARD, max(0, s.value("connection/board", default.board, type=int))))
 
     def apply_connection_settings(self, new: ConnectionSettings) -> None:
         self.connection = new
         if self._settings is not None:
             self._settings.setValue("connection/demo", new.demo)
+            self._settings.setValue("connection/board", new.board)
             self._settings.setValue("connection/address", new.address)
             self._settings.setValue("connection/timeout_s", new.timeout_s)
             self._settings.setValue("connection/spectrum", new.spectrum)
@@ -751,10 +753,21 @@ class MainWindow(QMainWindow):
     def _show_target(self) -> None:
         self.status_labels["target"].setText(self.connection.target)
 
-    def _edit_connection(self) -> None:
+    def connection_dialog(self) -> ConnectionDialog:
         dialog = ConnectionDialog(self.connection, self)
+        dialog.find_requested.connect(self._find_instruments)
+        self.worker.instruments_found.connect(dialog.show_found)
+        return dialog
+
+    @Slot()
+    def _find_instruments(self) -> None:
+        self.worker.find_instruments(create_transport(False))
+
+    def _edit_connection(self) -> None:
+        dialog = self.connection_dialog()
         if dialog.exec():
             self.apply_connection_settings(dialog.result_settings())
+        dialog.deleteLater()
 
     def _about(self) -> None:
         QMessageBox.about(
