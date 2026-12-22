@@ -2,7 +2,7 @@
 
 Holidays skipped: Dec 24, 25, 30, 31, Jan 1. Weekends skipped.
 
-## Status (updated 2026-12-17)
+## Status (updated 2026-12-22)
 | Step | Status | Rough share of Phase 1 |
 |---|---|---|
 | 0 Set up | mostly done; Windows Python 3.12 still to install | 5% |
@@ -10,17 +10,18 @@ Holidays skipped: Dec 24, 25, 30, 31, Jan 1. Weekends skipped.
 | 2 / 2b Layout and AQ6370D-style restyle | done; interface approved by Maria on 2026-12-16 | 15% |
 | 2c Front panel restyle (optional) | planned | 1% |
 | 3 Transport, simulator, driver, worker thread | done in demo mode; real GPIB not tested yet | 25% |
-| 4 Wire SWEEP / CENTER / SPAN / LEVEL / SETUP, value-entry pop-up | done in demo mode (Dec 15); 3 keys left, see step 4 | 15% |
-| 5 Markers, peak search, analysis, trace, display, memory | in progress: markers and peak search done (parts 1 and 2 of 6) | 15% |
-| 6 PC functions: Save CSV / PNG, FBG report | not started | 10% |
+| 4 Wire SWEEP / CENTER / SPAN / LEVEL / SETUP, value-entry pop-up | done in demo mode; BASE LVL and PEAK HOLD MODE greyed (VERIFY) | 15% |
+| 5 Markers, peak search, analysis, trace, display, memory | done in demo mode (all 6 parts); pull request into main still to do | 15% |
+| 6 PC functions: Save CSV / PNG, FBG report | next | 10% |
 | 7 Package (.exe) and test | not started | 9% |
-About 65% of Phase 1 is done (estimate by planned hours). Working in demo mode: Connect, Disconnect,
-AUTO, REPEAT, SINGLE, STOP, LOCAL, and the CENTER, SPAN, LEVEL, SETUP soft keys.
+About 80% of Phase 1 is done (estimate by planned hours). Every Phase 1 soft key works in demo mode.
+Keys still greyed until the real analyzer answers (VERIFY): BASE LVL, PEAK HOLD MODE, SMSR.
 
 Open items:
 - Install Windows Python 3.12 (64-bit); needed for real GPIB and the .exe.
 - Ask Brian for the AQ6317B datasheet, to check parameter ranges and make the simulator realistic.
 - Ask Brian what the old AQ631xOPT V2 program or the analyzer screen could not do (decides priorities).
+- FBG report fields: SPEC 3.4 is used until Brian answers (OPEN_QUESTIONS 3).
 
 Each step: give Claude Code the prompt, review the change, run the checks, commit.
 If a step runs late, tell Brian early; do not skip the checks.
@@ -95,7 +96,7 @@ until the real analyzer answers two questions (VERIFY in GPIB_COMMANDS.md).
 Screenshots: `docs/screenshots/step4_*.png`.
 
 ## Step 5 — Markers, peak search, analysis, trace, display, memory (Jan 4–6)
-Parts, one commit or more each: 1 markers (done), 2 peak search (done), 3 analysis, 4 trace, 5 display, 6 memory.
+Parts, one commit or more each: 1 markers, 2 peak search, 3 analysis, 4 trace, 5 display, 6 memory (all done).
 Part 3 is split: 3a spectral width (SPEC WD, SPEC THR, PARAMETER; done), 3b ANALYSIS1 and AUTO ANALYSIS
 (done; SMSR stays greyed, VERIFY). The review before 3b fixed: AUTO SEARCH marker in REPEAT, marker keys
 after a width result, threshold decimals, CMDERR wording, screen edges read with two decimals.
@@ -112,6 +113,10 @@ UPPER / LOWER HOLD, LABEL (a PC pop-up in place of the analyzer's editor keys), 
 and GRAPH CLEAR. ROLL AVG starts at 5 (Table 5-3). The PEAK→CENTER key test now waits for the data
 of its own sweep. Before, it could send the key while the sweep was still running.
 Screenshots: `docs/screenshots/step5_display_split.png`, `step5_display_mask.png`.
+Part 6 memory (done): SAVE A / B / C → MEM and RECALL MEM → A / B / C (0–31, number in a pop-up),
+a warning when a recalled memory is empty, and the PC's own MEMORY LIST (label list or condition list)
+of what it saved since it connected. Every Phase 1 soft key is now wired.
+Screenshot: `docs/screenshots/step5_memory.png`.
 Prompt:
 > Wire MARKER, PEAK SEARCH, ANALYSIS, TRACE, DISPLAY, MEMORY, LOCAL per the
 > soft-key table. Show marker readout and analysis results under the display.

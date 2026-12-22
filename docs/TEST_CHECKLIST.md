@@ -23,8 +23,8 @@
 | 18 | 30-minute random use | no crash, no errors in log |
 
 Item 12 and the analysis functions are covered by `tests/test_analysis.py`, item 13 and the other
-trace functions by `tests/test_traces.py`, and item 14 and the other display functions by
-`tests/test_display.py`.
+trace functions by `tests/test_traces.py`, item 14 and the other display functions by
+`tests/test_display.py`, and item 15 by `tests/test_memory.py`.
 Items 2–8 are covered by automatic tests (`tests/test_keys.py`, `tests/test_worker.py`; item 8 with
 501 points). Random use was run for 90 s, not yet for the 30 minutes of item 18.
 
@@ -54,3 +54,5 @@ Items 2–8 are covered by automatic tests (`tests/test_keys.py`, `tests/test_wo
 | R21 | LABEL from the PC (`LBL'FBG lot 42'`), then `LBL?`; then a label typed on the analyzer with symbols, then `LBL?` | label in the top line of the analyzer screen; note the reply format (quotes? padded to 50?) and which symbols the editor offers |
 | R22 | `SPLIT`, `UHLD1`, `TRA?`, `UHLD0`, `TRA?`; `UHLD1`, then `RAVA10`, then `UHLD0`; `SPLIT` again while held, then `UHLD?`; `NORMD`, then `UHLD1` | note whether the trace mode comes back after the hold, whether a second `SPLIT` ends it, and what `UHLD1` does in NORMAL (WARN?) |
 | R23 | `NMSK-50` with `MSKL0`, then with `MSKL1`; `LDATA` each time | is the data masked too, or only the screen? Masked points: no data (−210 dBm) or the mask level? "NOI MSK" shown at the bottom |
+| R24 | `SAVEA5`, `RCLB5`, `TRB?`, `LDATB`; `RCLB` of an empty memory, then serial poll and `WARN?`; `A-BC`, `SAVEC6`, `WRTC`, `RCLC6`, `LDATC` | B = A and the `TRB?` reply (1 = FIX?); WARN set for the empty memory (warning 107?); recalled C in dB again? |
+| R25 | `LMEM5` and `WMEM5` for a full memory and for an empty one | same format as `LDATA` / `WDATA`? What comes back for an empty memory (count 0, no reply, CMDERR)? Needed before the PC can read the analyzer's own memory list |

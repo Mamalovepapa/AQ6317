@@ -302,6 +302,17 @@ PC masks the drawing itself, which gives the same picture either way.
 | `SAVEA**` `SAVEB**` `SAVEC**` | 0–31 | save trace to memory | 9-28 | MANUAL |
 | `RCLA**` `RCLB**` `RCLC**` | 0–31 | recall memory to trace A / B / C (`RCLC` confirmed) | 9-28 | MANUAL |
 
+**Memory notes (step 5, part 6):** There is no query for the memories, so the driver checks the
+status byte right after `SAVEx` / `RCLx`. Recalling a memory that holds no waveform gives WARNING
+(error 107 "Unsuitable memory number" in the warning list); the PC then says so and leaves the trace as it
+is. The manual does not say which mode a recalled trace gets. The simulator makes it FIX, and the
+PC shows what `TRx?` reports (VERIFY, TEST_CHECKLIST R24). A recalled A or B is used again by
+CALCULATE C (p. 5-82). Whether recalled trace C data is dB or dBm is known only for memories the PC
+saved itself; other memories are taken as dBm (VERIFY, R24). The memory list window, LBL LIST CONDTN
+and the memory list keys have no codes: the PC lists the memories it saved since it connected
+(`ui/memory_list.py`). `LMEM` / `WMEM` could read a memory's data, but what they answer for an empty
+memory is not known, so Phase 1 does not use them (R25).
+
 ## Data output (talker, Table 9-2 34/36–35/36, Table 9-4)
 | Code | Meaning | Page | Status |
 |---|---|---|---|
@@ -546,9 +557,10 @@ Parameter menus (each ends with RETURN, which is navigation only):
 |---|---|---|
 | 1 | SAVE (opens save menu) | — |
 | 2 | RECALL (opens recall menu) | — |
-| 3 | MEMORY LIST | — no code (on-screen list) |
+| 3 | MEMORY LIST (opens the list menu) | — no code (on-screen list) |
 | save menu | SAVE A→MEM, SAVE B→MEM, SAVE C→MEM, LBL LIST CONDTN, ENTER, CANCEL, RETURN | `SAVEA**`, `SAVEB**`, `SAVEC**` (0–31), — (list view), —, —, — |
-| recall menu | RECALL MEM→A, RECALL MEM→B, RECALL MEM→C, ENTER, CANCEL, RETURN | `RCLA**`, `RCLB**`, `RCLC**` (0–31), —, —, — |
+| recall menu | RECALL MEM→A, RECALL MEM→B, RECALL MEM→C, LBL LIST CONDTN, ENTER, CANCEL, RETURN (p. 5-98) | `RCLA**`, `RCLB**`, `RCLC**` (0–31), — (list view), —, —, — |
+| list menu | LBL LIST CONDTN, RETURN (p. 5-99) | — (list view), — |
 
 ### [LOCAL] (9.2.4, p. 9-4)
 | Key | Code |

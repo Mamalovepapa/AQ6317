@@ -87,6 +87,20 @@ When the hold ends, it takes the newest settings and the data received in the me
 level, and the "NOI MSK" flag shows at the bottom. GRAPH CLEAR is in `TRACE_METHODS`, so the traces are
 read again. `read_state` asks for the split sides and holds only in SPLIT display.
 
+## Memory
+SAVE x→MEM and RECALL MEM→x ask for the memory number (0 ... 31) in a pop-up. The analyzer selects
+the trace key and takes the number from its keypad; the PC sends one `SAVEx**` / `RCLx**`. Both have
+no query, so the driver reads the status byte at once: WARN after a recall means the memory was empty
+(error 107). The driver returns True when it worked, and the worker then sends `memory_done`. The
+window uses that to keep its own lists (`ui/memory_list.py`), because the analyzer's memory list window
+has no GPIB code. `MemoryBook` holds the memories saved from this program since it connected: ATTR
+(Table 5-1, from the trace mode when the data was made), label, trace, time, and the conditions of
+the data from the TRACE LIST. A recall gives the TRACE LIST row of that trace the saved conditions,
+marked "(MEMnn)". SAVE, RECALL and MEMORY LIST open the list; ENTER and CANCEL close it; LBL LIST
+CONDTN switches between the label list and the condition list. `recall_trace` is in `TRACE_METHODS`,
+so the trace is read again. Reconnecting empties the list: in demo mode the simulator starts with
+empty memories.
+
 ## Screen edges
 `read_state` reads `STAWL?` and `STPWL?` and works out center and span from them: `SPAN?` has one
 decimal only, so center ± span/2 could be 0.05 nm off.
