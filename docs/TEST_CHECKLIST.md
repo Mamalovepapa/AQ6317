@@ -22,6 +22,7 @@
 | 17 | Save CSV / PNG / FBG report | open correctly |
 | 18 | 30-minute random use | no crash, no errors in log |
 
+Item 12 and the analysis functions are covered by `tests/test_analysis.py`.
 Items 2–8 are covered by automatic tests (`tests/test_keys.py`, `tests/test_worker.py`; item 8 with
 501 points). Random use was run for 90 s, not yet for the 30 minutes of item 18.
 
@@ -44,3 +45,5 @@ Items 2–8 are covered by automatic tests (`tests/test_keys.py`, `tests/test_wo
 | R14 | `MKCL` then `MKR?`; `L3LN` unit; markers set on the analyzer (VERIFY in GPIB_COMMANDS.md) | answers noted |
 | R15 | SPEC WD each method on a laser or FBG: `SW1`, `THRTH?`, serial poll, `ANA?`; then a flat trace (no width) | widths as on the analyzer screen; with no width the WARN bit is set; note what `ANA?` answers then |
 | R16 | SPEC THR with NOTCH: `NCHTH3.0`, `SW4`, `ANA?` on a notch filter | notch width as on the screen (SW4 is the weakest mapping, see GPIB_COMMANDS.md) |
+| R17 | ANALYSIS1 POWER on a laser of known power (power meter); DFB-LD and FP-LD on real lasers | POWER within ±0.5 dB of the meter; SMSR, mode offset and mode count as on the analyzer screen |
+| R18 | AUTO ANALYSIS in SINGLE and in REPEAT; then a trace with nothing to analyze | result follows each sweep; note what `ANA?` answers after a failed auto analysis |

@@ -50,6 +50,20 @@ result, the data area shows it instead of the markers, and two dotted lines mark
 `read_state` reads `SW?` and only the settings of that method's PARAMETER menu.
 The simulator follows the algorithms of manual 5.4 (p. 5-179 ... 5-184) on the visible trace.
 
+ANALYSIS1 (POWER, FP-LD, DFB-LD, LED) works the same way (`PWR`, `FPAN`, `DFBAN`, `LEDAN`, then
+`SWEEP?`, poll, `ANA?`); SMSR is not offered (VERIFY). The analyzer has no query for which analysis
+is selected, so the driver remembers the last one it ran. Before the code it polls once, so an old
+CMDERR is reported as such and not blamed on the analysis. AUTO ANALYSIS (`ATANA`) can be switched on
+only after an analysis ran from the PC; the analyzer then repeats it after each sweep and the driver
+reads `ANA?` again after a sweep end. In REPEAT and AUTO the next sweep clears DT RDY at once, so the
+driver assumes a sweep end on each live refresh, for AUTO ANALYSIS and for the AUTO SEARCH marker
+(read quietly the first time: it may not exist yet). A failed AUTO ANALYSIS is reported once and not
+asked again until the next sweep end. AUTO ANALYSIS and AUTO SEARCH switch each other off (p. 5-48).
+
+## Screen edges
+`read_state` reads `STAWL?` and `STPWL?` and works out center and span from them: `SPAN?` has one
+decimal only, so center ± span/2 could be 0.05 nm off.
+
 ## Sweeps
 - SINGLE: poll the status byte every 0.2 s until DT RDY, then read the traces. Every 2 s
   `SWEEP?` is asked as a backup. There is no time limit: many averages can take long.
@@ -79,6 +93,8 @@ class Transport(Protocol):
 3. Broadband (LED/ASE) source.
 4. Notch filter: the broadband source through a 0.40 nm wide, 20 dB deep notch at 1550.00 nm
    (for SPEC WD NOTCH).
+5. FP laser: 13 modes, 0.8 nm apart, under a 4 nm wide envelope, top mode −10 dBm at 1550.00 nm
+   (for ANALYSIS1 FP-LD).
 Add small random noise each sweep. Respect center/span/resolution/sampling points.
 
 ## State

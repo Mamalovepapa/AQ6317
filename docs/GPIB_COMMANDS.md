@@ -90,6 +90,10 @@ program end / optical output setup done), bit 2 WARN (`WARN?` gives the number),
 (command data error), bit 4 = 0, bit 5 BUFOVR (input > 512 bytes), bit 6 RQS, bit 7 = 0.
 If the mask includes bit 6, RQS is never set.
 
+A query the analyzer cannot answer (a marker that is not set, `ANA?` with no result) gets no
+reply, and the simulator also sets CMDERR. The program reports that once, as "no reply", and
+drops that CMDERR bit (the other bits stay). VERIFY on the analyzer whether it sets CMDERR there.
+
 ## Center / span ([CENTER], [SPAN], Table 9-2 2/36)
 | Code | Parameter | Meaning | Page | Status |
 |---|---|---|---|---|
@@ -225,6 +229,14 @@ set WARN or CMDERR. The number-of-modes field is shown only for ENVELOPE, THRESH
 the manual; what the analyzer sends there for RMS is not known (the simulator sends 0). `RMSTH`,
 `PRMTH`, `NCHTH` are read back with one decimal (`**.*`), so SPEC THR for these methods is rounded
 to 0.1 dB, although p. 5-48 says 0.01 dB steps. Check on hardware (TEST_CHECKLIST R15, R16).
+
+**ANALYSIS1 notes (step 5, part 3b):** FP-LD, DFB-LD and LED use the settings of their parameter
+windows (`FPLD`, `DFBLD`, `LED` codes, p. 9-22), which the PC does not change in Phase 1; the
+simulator uses the defaults printed on p. 5-59. POWER with SEARCH L1-L2 also sets line marker 3 on
+the analyzer (p. 5-44); the program does not show that line. Ri in the power formula is the "effective
+resolution" stored in the analyzer; the simulator uses 1.064 x the resolution (the width of a flat
+filter that passes as much power as its Gaussian one), so a −5 dBm laser reads −5.00 dBm. What `ANA?` answers after an AUTO
+ANALYSIS that found nothing is not known (TEST_CHECKLIST R18).
 
 **VERIFY — SMSR execution:** Table 9-2 (9-16) gives no execute code on the "(SMSR)" row
 (only the talker column says "None"), and `SMSR*` is described as "sets the reference".
