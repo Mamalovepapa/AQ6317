@@ -26,6 +26,11 @@
 | 19 | `dist\AQ6317\AQ6317.exe` copied to a PC (or folder) without Python | starts in < 5 s in demo mode, no console window; Save CSV / PNG and the FBG report work; Help > About shows the version |
 | 20 | `AQ6317.exe` in GPIB mode on a PC without a VISA driver | a clear message in the log, the program stays open |
 
+Items 19–20 on 2026-12-22 with the Windows build: start from a new folder with no Python on PATH
+4.4 s (first), 1.0–1.2 s (after), no console window; item 20 passed. The file functions of item 19
+still need one click-through by hand in the .exe; on Windows Python they pass in `tests/test_files.py`
+and in 30 minutes of random use (35,745 actions, slowest 0.47 s, no errors, 160 CSV files read back).
+
 Item 12 and the analysis functions are covered by `tests/test_analysis.py`, item 13 and the other
 trace functions by `tests/test_traces.py`, item 14 and the other display functions by
 `tests/test_display.py`, item 15 by `tests/test_memory.py`, and items 17–17b by `tests/test_files.py`.

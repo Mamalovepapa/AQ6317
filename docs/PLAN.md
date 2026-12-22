@@ -5,7 +5,7 @@ Holidays skipped: Dec 24, 25, 30, 31, Jan 1. Weekends skipped.
 ## Status (updated 2026-12-22)
 | Step | Status | Rough share of Phase 1 |
 |---|---|---|
-| 0 Set up | mostly done; Windows Python 3.12 still to install | 5% |
+| 0 Set up | done (Windows Python 3.12.10 installed 2026-12-22) | 5% |
 | 1 Command map check | done | 5% |
 | 2 / 2b Layout and AQ6370D-style restyle | done; interface approved by Maria on 2026-12-16 | 15% |
 | 2c Front panel restyle (optional) | planned | 1% |
@@ -13,12 +13,11 @@ Holidays skipped: Dec 24, 25, 30, 31, Jan 1. Weekends skipped.
 | 4 Wire SWEEP / CENTER / SPAN / LEVEL / SETUP, value-entry pop-up | done in demo mode; BASE LVL and PEAK HOLD MODE greyed (VERIFY) | 15% |
 | 5 Markers, peak search, analysis, trace, display, memory | done in demo mode (all 6 parts); pull request into main still to do | 15% |
 | 6 PC functions: Save CSV / PNG, Load CSV, FBG report, model setting | done in demo mode; reflectivity and loss typed in (formula not known) | 10% |
-| 7 Package (.exe) and test | started: build file, user guide and rule review done; the Windows .exe build waits for Python 3.12 on Windows | 9% |
+| 7 Package (.exe) and test | .exe built on Windows and checked; user guide PDF and release zip made; one manual click-through of the file functions left | 9% |
 About 90% of Phase 1 is done (estimate by planned hours). Every Phase 1 soft key works in demo mode.
 Keys still greyed until the real analyzer answers (VERIFY): BASE LVL, PEAK HOLD MODE, SMSR.
 
 Open items:
-- Install Windows Python 3.12 (64-bit); needed for real GPIB and the .exe.
 - Ask Brian for the AQ6317B datasheet, to check parameter ranges and make the simulator realistic.
 - Ask Brian what the old AQ631xOPT V2 program or the analyzer screen could not do (decides priorities).
 - FBG report fields: SPEC 3.4 is used until Brian answers (OPEN_QUESTIONS 3).
@@ -156,8 +155,18 @@ Done so far (branch `feat/step7-package`):
 - `docs/USER_GUIDE.md`.
 - Rule review: no command strings outside `commands.py` (the simulator's analysis settings now use
   its names too), the UI never calls the driver, every write is checked against 400 bytes.
-Still to do: build on Windows, run the .exe on a PC without Python, 30-minute random use with the
-.exe, zip, user guide as PDF.
+Part 2 (Windows, 2026-12-22): Python 3.12.10 installed, `.venv` made, all tests pass on Windows (one
+layout test failed first: Qt's offscreen mode on Windows sees no fonts; the app now loads them from
+%WINDIR%\Fonts there). `pyinstaller aq6317.spec` builds `dist\AQ6317` (156 MB; zipped 65 MB).
+The .exe, copied to a new folder and run with no Python on PATH, opens in 4.4 s the first time and
+1.0–1.2 s after that, with no console window (TEST_CHECKLIST 19); from the release zip, 3.8 s. In GPIB
+mode without a VISA driver, Connect shows "No VISA driver found ..." and the program stays open
+(item 20, driven with Windows UI Automation). 30 minutes of random use on Windows Python, file
+functions and FBG report included: 35,745 actions, slowest 0.47 s, no errors, every save done
+(263 of 263), 160 saved CSV files read back. User guide PDF: 2 pages. Release zip:
+`Downloads\AQ6317_Release_v0.1.0\` (not in git).
+Still to do: click through Save CSV / Save PNG / Load CSV / FBG report once in the .exe by hand (the
+Windows file dialog cannot be driven by UI Automation); send the zip to Brian when asked.
 
 ## Phase 2 — Real analyzer (about 5 working days after it arrives)
 Install VISA driver + adapter, find the address with NI MAX / Keysight Connection Expert,
