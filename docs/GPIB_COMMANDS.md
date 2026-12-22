@@ -230,6 +230,13 @@ the manual; what the analyzer sends there for RMS is not known (the simulator se
 `PRMTH`, `NCHTH` are read back with one decimal (`**.*`), so SPEC THR for these methods is rounded
 to 0.1 dB, although p. 5-48 says 0.01 dB steps. Check on hardware (TEST_CHECKLIST R15, R16).
 
+**Trace notes (step 5, part 4):** `TRC?` gives the mode only. After A-B, B-A and NORMALIZE the
+data of C is in dB; in LIN scale `LDATC` is taken to be a ratio (VERIFY, R20). The curve fit limit
+(`CVFTC**`, `CVPKC**`) is read as "dB below the highest point" (p. 5-164 says "spectrum limit value";
+VERIFY). The manual says the NORMALIZE result is shown when the sweep has ended; the simulator also
+applies it at once to the data C has (VERIFY). The sub-scale codes stay out of Phase 1, so the PC scales
+the sub-scale itself.
+
 **ANALYSIS1 notes (step 5, part 3b):** FP-LD, DFB-LD and LED use the settings of their parameter
 windows (`FPLD`, `DFBLD`, `LED` codes, p. 9-22), which the PC does not change in Phase 1; the
 simulator uses the defaults printed on p. 5-59. POWER with SEARCH L1-L2 also sets line marker 3 on

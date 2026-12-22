@@ -60,6 +60,22 @@ driver assumes a sweep end on each live refresh, for AUTO ANALYSIS and for the A
 (read quietly the first time: it may not exist yet). A failed AUTO ANALYSIS is reported once and not
 asked again until the next sweep end. AUTO ANALYSIS and AUTO SEARCH switch each other off (p. 5-48).
 
+## Traces
+Each TRACE key sends one code; the driver then reads `TRA?` / `TRB?` / `TRC?` and warns if the mode
+did not change (the analyzer ignores wrong codes silently). ROLL AVG and CURVE FIT have no query of
+their own: their number comes back in the TRx? reply (3 + n, 10 + n, 110 + n) and is shown on the key.
+After a TRACE key the worker reads the displayed traces again when no sweep runs (`TRACE_METHODS`).
+Trace C holds dB, not dBm, after A-B, B-A and NORMALIZE; the driver remembers that through a later FIX
+(TRC? then only says FIX) and the screen draws C against a sub-scale on the right, scaled by the PC
+(`display.sub_scale`: 0.1 ... 10 dB/D, kept while the data fits). TRACE LIST has no GPIB code: the PC
+lists what it knows (`ui/trace_list.py`): mode, display, data range and points, and the settings in use
+when the data of that trace last changed.
+The simulator keeps the TRx? number per trace. MAX / MIN HOLD and ROLL AVG combine each sweep with the
+old data (ROLL AVG on the dB values, p. 5-75); CALCULATE C is worked out from A and B whenever C is
+read, so it follows a sweep in progress; NORMALIZE and CURVE FIT act at once and after each sweep;
+CURVE FIT is a least-squares quadratic of dB over optical frequency (p. 5-164). FIX of all three
+traces stops the sweep and sets WARN (p. 5-74).
+
 ## Screen edges
 `read_state` reads `STAWL?` and `STPWL?` and works out center and span from them: `SPAN?` has one
 decimal only, so center ± span/2 could be 0.05 nm off.

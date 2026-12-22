@@ -22,7 +22,8 @@
 | 17 | Save CSV / PNG / FBG report | open correctly |
 | 18 | 30-minute random use | no crash, no errors in log |
 
-Item 12 and the analysis functions are covered by `tests/test_analysis.py`.
+Item 12 and the analysis functions are covered by `tests/test_analysis.py`; item 13 and the other
+trace functions by `tests/test_traces.py`.
 Items 2–8 are covered by automatic tests (`tests/test_keys.py`, `tests/test_worker.py`; item 8 with
 501 points). Random use was run for 90 s, not yet for the 30 minutes of item 18.
 
@@ -47,3 +48,5 @@ Items 2–8 are covered by automatic tests (`tests/test_keys.py`, `tests/test_wo
 | R16 | SPEC THR with NOTCH: `NCHTH3.0`, `SW4`, `ANA?` on a notch filter | notch width as on the screen (SW4 is the weakest mapping, see GPIB_COMMANDS.md) |
 | R17 | ANALYSIS1 POWER on a laser of known power (power meter); DFB-LD and FP-LD on real lasers | POWER within ±0.5 dB of the meter; SMSR, mode offset and mode count as on the analyzer screen |
 | R18 | AUTO ANALYSIS in SINGLE and in REPEAT; then a trace with nothing to analyze | result follows each sweep; note what `ANA?` answers after a failed auto analysis |
+| R19 | TRACE: `MAXA`, `RAVA10`, `A-BC`, `CVFTC20`, `B=A`, each followed by `TRA?`/`TRB?`/`TRC?` | replies 2, 13, 2, 30, 1 (p. 9-23, 9-24); C = A − B as on the screen |
+| R20 | `LDATC` after A-B and after NORMALIZE, in LOG and in LIN scale; CURVE FIT C on a laser line | note the format (dB? ratio in LIN?); does the curve fit use the limit below the peak, and does NORMALIZE wait for the next sweep? |

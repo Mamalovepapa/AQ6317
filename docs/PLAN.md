@@ -102,6 +102,11 @@ after a width result, threshold decimals, CMDERR wording, screen edges read with
 The check after 3b fixed: an old result left over the AUTO SEARCH marker in REPEAT, POWER using the
 effective resolution (1.064 x RES), and a second CMDERR message after a query with no reply.
 Part 1 also finished SWEEP MKR L1-L2. LINE MARKER 3 and 4 work in LOG scale only (VERIFY).
+Part 4 trace (done): WRITE, FIX, MAX / MIN HOLD, ROLL AVG, DISPLAY / BLANK, ACTIVE TRACE, CALCULATE C,
+EFFECT C (NORMALIZE, CURVE FIT, CURVE FIT PK), copies, and the PC's own TRACE LIST. Trace C in dB
+(A-B, B-A, NORMALIZE) is drawn against a sub-scale on the right that the PC scales itself (SUB LOG
+settings are not in Phase 1). Menu keys (sub-menus, RETURN) no longer log "not wired yet".
+Screenshots: `docs/screenshots/step5_trace_calc.png`, `step5_trace_curvefit.png`.
 Prompt:
 > Wire MARKER, PEAK SEARCH, ANALYSIS, TRACE, DISPLAY, MEMORY, LOCAL per the
 > soft-key table. Show marker readout and analysis results under the display.
