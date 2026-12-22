@@ -35,6 +35,19 @@ python -m aq6317.app --demo --screenshot shot.png             # save a screensho
                                                               # (add --maximized or --front-panel)
 python -m pytest                                              # tests
 ```
+## Build the .exe (Windows)
+Needs 64-bit Python 3.12 on Windows (python.org; tick "Add python.exe to PATH"). In a terminal in
+this folder:
+```
+py -3.12 -m venv .venv                  # a separate Python for this project
+.venv\Scripts\activate
+python -m pip install -r requirements.txt
+python -m pytest                        # all tests must pass first
+pyinstaller aq6317.spec                 # makes dist\AQ6317\AQ6317.exe (one folder)
+dist\AQ6317\AQ6317.exe --demo
+```
+Send the whole `dist\AQ6317` folder (zipped). The user guide is `docs/USER_GUIDE.md`.
+
 The AQ6317B manual is not stored in git: download it into `reference/AQ6317B_manual.pdf`
 from the link at the top of `docs/GPIB_COMMANDS.md`.
 

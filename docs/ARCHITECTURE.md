@@ -180,4 +180,8 @@ SPEC 3.4 fields; a field with no value is written as "-", never 0.
 
 ## Packaging
 PyInstaller spec with PySide6 + pyqtgraph; exclude unused Qt modules to keep size down.
+`aq6317.spec` builds one folder from `run_aq6317.py`, which imports `aq6317.app` as a package module
+so `style.qss` and the icons are found next to its files. The spec copies them and PyVISA's
+modules (its VISA wrapper is loaded by name). The .exe has no console: `app.ErrorRelay` puts any
+unexpected Python error in the Log panel in red.
 The PC still needs the VISA driver installed for GPIB mode; demo mode needs nothing.

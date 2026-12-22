@@ -23,6 +23,8 @@
 | 17a | Load CSV, not connected and connected | cyan FILE curve; offline the screen takes the file's range; nothing sent |
 | 17b | FBG report Measure on the FBG spectrum | center ≈ 1550.000 nm, FWHM ≈ 0.206 nm (0.20 nm widened by RES 0.05) |
 | 18 | 30-minute random use | no crash, no errors in log |
+| 19 | `dist\AQ6317\AQ6317.exe` copied to a PC (or folder) without Python | starts in < 5 s in demo mode, no console window; Save CSV / PNG and the FBG report work; Help > About shows the version |
+| 20 | `AQ6317.exe` in GPIB mode on a PC without a VISA driver | a clear message in the log, the program stays open |
 
 Item 12 and the analysis functions are covered by `tests/test_analysis.py`, item 13 and the other
 trace functions by `tests/test_traces.py`, item 14 and the other display functions by

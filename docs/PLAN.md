@@ -13,7 +13,7 @@ Holidays skipped: Dec 24, 25, 30, 31, Jan 1. Weekends skipped.
 | 4 Wire SWEEP / CENTER / SPAN / LEVEL / SETUP, value-entry pop-up | done in demo mode; BASE LVL and PEAK HOLD MODE greyed (VERIFY) | 15% |
 | 5 Markers, peak search, analysis, trace, display, memory | done in demo mode (all 6 parts); pull request into main still to do | 15% |
 | 6 PC functions: Save CSV / PNG, Load CSV, FBG report, model setting | done in demo mode; reflectivity and loss typed in (formula not known) | 10% |
-| 7 Package (.exe) and test | not started | 9% |
+| 7 Package (.exe) and test | started: build file, user guide and rule review done; the Windows .exe build waits for Python 3.12 on Windows | 9% |
 About 90% of Phase 1 is done (estimate by planned hours). Every Phase 1 soft key works in demo mode.
 Keys still greyed until the real analyzer answers (VERIFY): BASE LVL, PEAK HOLD MODE, SMSR.
 
@@ -148,6 +148,16 @@ Prompt:
 > in the built .exe. Write docs/USER_GUIDE.md (install VISA driver, set GPIB address,
 > demo mode, saving files). Then review the whole code for the hard rules in CLAUDE.md.
 Check: run the .exe on a clean folder; 30-minute random-use test; zip and send to Brian.
+Done so far (branch `feat/step7-package`):
+- `aq6317.spec` (one folder, no console window, no UPX) and `run_aq6317.py` (start script).
+  A trial build on Linux (WSL) starts and runs demo mode; it found that pyqtgraph needs `pydoc`
+  (now kept in the build). The Windows build itself needs Python 3.12 on Windows (README "Build the .exe").
+- Unexpected Python errors are shown in red in the Log panel (`app.ErrorRelay`); the .exe has no console.
+- `docs/USER_GUIDE.md`.
+- Rule review: no command strings outside `commands.py` (the simulator's analysis settings now use
+  its names too), the UI never calls the driver, every write is checked against 400 bytes.
+Still to do: build on Windows, run the .exe on a PC without Python, 30-minute random use with the
+.exe, zip, user guide as PDF.
 
 ## Phase 2 — Real analyzer (about 5 working days after it arrives)
 Install VISA driver + adapter, find the address with NI MAX / Keysight Connection Expert,
