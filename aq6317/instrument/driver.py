@@ -15,6 +15,7 @@ from aq6317.instrument import commands as c
 from aq6317.instrument.transport import Transport, TransportTimeout
 
 IDENTIFY_TIMEOUT_MS = 3000          # older units may not answer *IDN?
+OPTIONAL_TIMEOUT_MS = 3000          # for codes that an older unit may not know
 DATA_TIMEOUT_MS = 10_000            # 20001 points are about 180 KB
 POLL_SECONDS = 0.2
 SWEEP_CHECK_SECONDS = 2.0           # how often SWEEP? backs up the status byte
@@ -492,10 +493,10 @@ class AQ6317:
 
     def _read_width_settings(self, key_values: dict[str, str], options: dict[str, str]) -> None:
         """The method and the settings of its PARAMETER menu (only that one: fewer queries)."""
-        reply = self._optional(c.SPECTRAL_WIDTH.query)
-        if reply is None or not 0 <= reply < len(c.WIDTH_METHODS):
+        number = self._optional(c.SPECTRAL_WIDTH.query)
+        if number is None or not 0 <= number < len(c.WIDTH_METHODS):
             return
-        method = c.WIDTH_METHODS[reply]
+        method = c.WIDTH_METHODS[number]
         key_values["spec_width_method"] = method
         for d in c.WIDTH_PARAMETERS[method]:
             if isinstance(d, c.Toggle):
@@ -503,15 +504,10 @@ class AQ6317:
                 if value is not None:
                     options[PARAMETER_IDS[d]] = d.names[1 if value else 0]
                 continue
-            if d.query in self._unsupported:
+            reply = self._ask_optional(d.query)
+            if reply is None:
                 continue
-            try:
-                number = self._number(d.query)
-            except TransportTimeout:
-                self._after_no_reply()
-                self._unsupported.add(d.query)
-                self._warn(f"{d.query}: no reply, not supported by this analyzer")
-                continue
+            number = parse_number(reply, d.query)
             key_values[PARAMETER_IDS[d]] = f"{number:.{d.decimals}f}{d.unit}"
             if d is c.WIDTH_THRESHOLDS[method][1]:
                 key_values["spec_threshold"] = key_values[PARAMETER_IDS[d]]
@@ -672,6 +668,8 @@ class AQ6317:
         quick=True asks only what can change by itself during a sweep (AUTO CENTER, AUTO REF
         LEVEL): sweep state, center, span, level. That keeps the live refresh short.
         """
+        if not quick:                    # a CMDERR of an earlier command must not count for a query here
+            self._held |= self._t.read_stb()
         # The screen edges, not center and span: SPAN? has one decimal only, which would move the
         # edges by up to 0.05 nm. STAWL? and STPWL? have two.
         start, stop = self._number(c.START.query), self._number(c.STOP.query)
@@ -815,7 +813,7 @@ class AQ6317:
         if stb & c.STB_BUFOVR:
             self._warn("The analyzer reports a full input buffer (BUFOVR)")
         if stb & c.STB_WARN:
-            self._warn(f"The analyzer shows warning {self._query(c.WARNING_QUERY).strip()}")
+            self._warn(f"The analyzer shows warning {c.warning_text(self._query(c.WARNING_QUERY))}")
         return stb
 
     def sweep_finished(self) -> bool:
@@ -888,44 +886,53 @@ class AQ6317:
             return False
         self._held |= stb & ~c.STB_WARN
         if stb & c.STB_WARN:
-            number = self._query(c.WARNING_QUERY).strip()
+            number = c.warning_text(self._query(c.WARNING_QUERY))
             self._warn(f"The analyzer shows warning {number}" + (f": {reason}" if reason else ""))
         return bool(stb & c.STB_WARN)
 
-    def _after_no_reply(self) -> None:
-        """A query the analyzer cannot answer also sets CMDERR. The caller reports it as "no reply",
-        so drop that bit (no second message from poll). The other bits are kept for poll()."""
+    def _after_no_reply(self) -> bool:
+        """A query the analyzer does not know also sets CMDERR: then True. The caller reports it, so
+        drop that bit (no second message from poll). The other bits are kept for poll()."""
         try:
-            self._held |= self._t.read_stb() & ~c.STB_CMDERR
+            stb = self._t.read_stb()
         except TransportTimeout:
-            pass
+            return False
+        self._held |= stb & ~c.STB_CMDERR
+        return bool(stb & c.STB_CMDERR)
+
+    def _ask_optional(self, query: str) -> str | None:
+        """For codes an older AQ6317 may not have: ask with a short timeout, and leave the code alone
+        only when the analyzer says it does not know it, or when it answers other queries but not
+        this one. A dead connection stays an error (TransportTimeout)."""
+        if query in self._unsupported:
+            return None
+        timeout = min(OPTIONAL_TIMEOUT_MS, self._timeout_ms)
+        try:
+            return self._query(query, timeout)
+        except TransportTimeout:
+            unknown = self._after_no_reply()
+        if not unknown:
+            self._number(c.CENTER.query)             # is the analyzer still there?
+            try:
+                return self._query(query, timeout)   # it was only busy
+            except TransportTimeout:
+                self._after_no_reply()
+        self._unsupported.add(query)
+        self._warn(f"{query}: no reply, not supported by this analyzer")
+        return None
 
     def _number(self, query: str) -> float:
         return parse_number(self._query(query), query)
 
     def _optional_text(self, query: str) -> str | None:
         """A text reply (LBL?). Quotes around it are taken off (the reply format is VERIFY)."""
-        if query in self._unsupported:
-            return None
-        try:
-            reply = self._query(query)
-        except TransportTimeout:
-            self._after_no_reply()
-            self._unsupported.add(query)
-            self._warn(f"{query}: no reply, not supported by this analyzer")
+        reply = self._ask_optional(query)
+        if reply is None:
             return None
         if len(reply) >= 2 and reply[0] == reply[-1] and reply[0] in "'\"":
             reply = reply[1:-1]
         return reply
 
     def _optional(self, query: str) -> int | None:
-        """For codes an older AQ6317 may not have: ask once, then leave it alone."""
-        if query in self._unsupported:
-            return None
-        try:
-            return int(self._number(query))
-        except TransportTimeout:
-            self._after_no_reply()
-            self._unsupported.add(query)
-            self._warn(f"{query}: no reply, not supported by this analyzer")
-            return None
+        reply = self._ask_optional(query)
+        return None if reply is None else int(parse_number(reply, query))

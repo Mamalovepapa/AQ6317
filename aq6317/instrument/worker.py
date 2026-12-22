@@ -15,7 +15,7 @@ from PySide6.QtCore import QThread, Signal
 
 from aq6317.instrument.commands import STB_DT_RDY, RangeError
 from aq6317.instrument.driver import AQ6317, POLL_SECONDS, InstrumentError
-from aq6317.instrument.transport import Transport, TransportError, TransportTimeout
+from aq6317.instrument.transport import Transport, TransportError, TransportTimeout, VisaTransport
 
 # REPEAT / AUTO: the next sweep clears the "sweep done" bit at once (manual p. 9-60), so the
 # status byte alone would miss most sweeps. Read the trace at least this often.
@@ -41,6 +41,7 @@ class InstrumentWorker(QThread):
     error = Signal(str)
     memory_done = Signal(str, str, int)          # "save_trace" / "recall_trace", trace, memory number
     fbg_measured = Signal(object)                # driver.AnalysisResult of measure_fbg
+    instruments_found = Signal(list, str)        # [(board, address), ...] on the GPIB adapters, error text
 
     def __init__(self, parent=None, clock: Callable[[], float] = time.monotonic):
         super().__init__(parent)
@@ -51,6 +52,9 @@ class InstrumentWorker(QThread):
         self._last_refresh = 0.0
         self._timeouts = 0
         self._shown: dict[str, bool] = {}        # traces to read after a sweep
+        self._modes: dict[str, str] = {}         # trace modes of the last full read
+        self._fix_read: set[str] = set()         # FIX traces that the PC already has
+        self._full_next = False                  # a sweep was started: read all settings once
 
     # ------------------------------------------------- called from the UI thread
     def connect_instrument(self, transport: Transport, address: int, timeout_ms: int, model: str = "") -> None:
@@ -59,6 +63,10 @@ class InstrumentWorker(QThread):
 
     def disconnect_instrument(self) -> None:
         self._submit(self._disconnect)
+
+    def find_instruments(self, transport: VisaTransport) -> None:
+        """Look on all GPIB adapters of the PC. The answer comes as instruments_found."""
+        self._submit(self._find, transport)
 
     def sweep(self, kind: str) -> None:
         """AUTO, REPEAT, SINGLE or STOP."""
@@ -127,11 +135,18 @@ class InstrumentWorker(QThread):
             self.log.emit(f"while closing: {e}")
         self.disconnected.emit()
 
+    def _find(self, transport: VisaTransport) -> None:
+        try:
+            self.instruments_found.emit(transport.find(), "")
+        except TransportError as e:              # not an error of the open connection
+            self.instruments_found.emit([], str(e))
+
     def _connect(self, transport: Transport, address: int, timeout_ms: int, model: str) -> None:
         self._disconnect()
         driver = AQ6317(transport, log=self.log.emit, warn=self.warning.emit, clock=self._clock)
         model = driver.connect(address, timeout_ms, model)
         self._driver = driver
+        self._modes, self._fix_read = {}, set()
         self.connected.emit(model)
         state = self._refresh()
         if state["sweep_state"] in ("SINGLE", "REPEAT", "AUTO"):     # it was already sweeping
@@ -156,10 +171,13 @@ class InstrumentWorker(QThread):
         if kind == "STOP":
             driver.stop_sweep()
             self._sweeping = None
-            self._refresh(traces=False)
+            self._refresh()                      # the traces too: what is saved must be what the analyzer shows
         else:
             driver.start_sweep(kind)
             self._watch(kind)
+            # Somebody may have used the keys of the analyzer (LOCAL) since the last full read.
+            self._full_next = True
+            self._fix_read.clear()
             self.sweep_state.emit(kind)
 
     def _watch(self, kind: str) -> None:
@@ -174,6 +192,7 @@ class InstrumentWorker(QThread):
 
     def _call_driver(self, method: str, args: tuple) -> None:
         driver = self._require()
+        self._fix_read.clear()                   # this call may change what a FIX trace holds
         try:
             result = getattr(driver, method)(*args)
             if method in MEMORY_METHODS and result is True:
@@ -189,24 +208,40 @@ class InstrumentWorker(QThread):
         if self._sweeping == "SINGLE":
             if driver.sweep_finished():
                 self._sweeping = None
-                self._refresh(quick=True)
+                self._refresh()
             return
         done = driver.poll() & STB_DT_RDY
         if done or self._clock() - self._last_refresh >= LIVE_REFRESH_SECONDS:
-            if self._refresh(quick=True)["sweep_state"] == "STOP":
+            if self._refresh(traces=False, quick=not self._full_next)["sweep_state"] == "STOP":
                 self._sweeping = None
-            self._last_refresh = self._clock()
+            if self._read_traces():
+                self._last_refresh = self._clock()
 
     def _refresh(self, traces: bool = True, quick: bool = False) -> dict[str, Any]:
         """Read the settings (quick: only what a sweep can change) and the displayed traces."""
         driver = self._require()
         state = driver.read_state(quick=quick)
+        if not quick:
+            self._full_next = False
         if "trace_shown" in state:
-            self._shown = state["trace_shown"]
+            self._shown, self._modes = state["trace_shown"], state["trace_mode"]
         self.state_changed.emit(state)
         if traces:
-            for name, shown in self._shown.items():
-                if shown:
-                    t = driver.read_trace(name)
-                    self.trace_ready.emit(t.name, t.wavelength, t.level)
+            self._read_traces()
         return state
+
+    def _read_traces(self) -> bool:
+        """Read the displayed traces. One trace of 20001 points can take seconds over GPIB, so
+        during REPEAT / AUTO: let a waiting job (STOP) go first (returns False; the rest is read
+        at the next refresh), and do not read a FIX trace again when nothing changed it."""
+        driver, live = self._require(), self._sweeping is not None
+        for name in [n for n, shown in self._shown.items() if shown]:
+            if live and name in self._fix_read:
+                continue
+            if live and not self._jobs.empty():
+                return False
+            t = driver.read_trace(name)
+            self.trace_ready.emit(t.name, t.wavelength, t.level)
+            if self._modes.get(name) == "FIX":
+                self._fix_read.add(name)
+        return True

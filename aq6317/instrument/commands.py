@@ -99,6 +99,42 @@ STRING_DELIMITER_COMMA = "SD0"
 BLOCK_DELIMITER_CRLF = "BD0"
 SRQ_ON, SRQ_OFF = "SRQ1", "SRQ0"
 WARNING_QUERY = "WARN?"
+# What the number means, in our own short words (Table 5-4, p. 5-209 to 5-211). Only what can happen
+# with the functions of this program; other numbers are shown without a text.
+WARNINGS = {
+    1: "resolution does not suit the span and the number of samples: a peak can be missed",
+    2: "more than 5 dB/div in RANGE HOLD or pulse mode: top and bottom of the screen are not correct",
+    3: "peak outside the reference level range: the nearest value was set",
+    4: "marker outside the setting range: the nearest value was set",
+    5: "AUTO ANALYSIS was switched off",
+    6: "AUTO SEARCH was switched off",
+    7: "traces A and B were measured with different resolutions",
+    8: "HOLD was ended: a trace changed its side of the split screen",
+    9: "HOLD was ended: a FIX trace changed its mode",
+    100: "not possible during an AUTO sweep",
+    101: "traces A, B and C are all FIX: no trace can take a sweep",
+    102: "sweep stopped: traces A, B and C are all FIX",
+    103: "the active trace has no data",
+    104: "traces A and B do not match: they cannot be subtracted",
+    107: "memory number not valid, or the memory is empty",
+    108: "line markers 1 and 2 are both outside the measured range",
+    109: "AUTO sweep found no suitable signal",
+    142: "wavelength calibration failed: too little light or too large a deviation",
+    200: "fan stopped. HARDWARE FAULT: switch the analyzer off",
+    201: "monochromator grating. HARDWARE FAULT: the data is not reliable",
+    202: "monochromator. HARDWARE FAULT: the data is not reliable",
+    203: "amplifier auto offset. HARDWARE FAULT: the levels are not reliable",
+    204: "measuring sequence. HARDWARE FAULT: the sweep was stopped",
+}
+
+
+def warning_text(reply: str) -> str:
+    """`WARN?` reply -> "107 (memory number not valid ...)"."""
+    m = re.search(r"\d+", reply)
+    if m is None:
+        return reply.strip()
+    meaning = WARNINGS.get(int(m.group()))
+    return f"{int(m.group())} ({meaning})" if meaning else str(int(m.group()))
 
 STB_DT_RDY, STB_DONE, STB_WARN, STB_CMDERR, STB_BUFOVR, STB_RQS = 1, 2, 4, 8, 32, 64
 
@@ -395,7 +431,7 @@ def definitions() -> list[object]:
         else:
             yield v
 
-    skip = {"SWEEP_STATES", "LINEAR_UNITS", "POWER_UNITS", "PULSE_REPLIES", "SEARCH_KINDS", "ACTIONS",
+    skip = {"SWEEP_STATES", "WARNINGS", "LINEAR_UNITS", "POWER_UNITS", "PULSE_REPLIES", "SEARCH_KINDS", "ACTIONS",
             "WIDTH_THRESHOLDS", "WIDTH_PARAMETERS", "TRACE_MODE_REPLY", "TRACE_NUMBER_BASE", "LINEAR_MIN_W", "LINEAR_MAX_W",
             "STB_DT_RDY", "STB_DONE", "STB_WARN", "STB_CMDERR", "STB_BUFOVR", "STB_RQS"}
     found = []

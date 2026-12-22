@@ -173,6 +173,21 @@ functions and FBG report included: 35,745 actions, slowest 0.47 s, no errors, ev
 Still to do: click through Save CSV / Save PNG / Load CSV / FBG report once in the .exe by hand (the
 Windows file dialog cannot be driven by UI Automation); send the zip to Brian when asked.
 
+## Hardware check — program against the AQ6317B manual (2026-12-22)
+All 224 codes and queries, ranges, reply formats, the status byte and the connect sequence were compared
+with chapter 9: no wrong code. Fixed (branch `fix/hardware-alignment`):
+- A reply that comes after a timeout can no longer be read as the answer to the next query.
+- Codes an older AQ6317 lacks: about 4 s instead of the full timeout each, and one missed reply no longer
+  disables a function.
+- GPIB board number and Find in Connection settings (before: always GPIB0).
+- Warnings are explained in words, hardware faults included.
+- STOP waits for one trace at most, then the PC reads the final traces; FIX traces are not read again in REPEAT.
+- Settings changed on the analyzer's own keys show on the PC after the next sweep.
+- User guide: GP-IB 1 port, power off before connecting, fuse, input level, warm-up and alignment.
+Checks: `tests/test_hardware.py`; new items R28 to R32 in TEST_CHECKLIST.
+391 tests pass on WSL and Windows; 60 s of random use through the VISA code with a fake instrument that
+answers late 26 times: every value correct. The .exe and the release zip were rebuilt with these changes.
+
 ## Phase 2 — Real analyzer (about 5 working days after it arrives)
 Install VISA driver + adapter, find the address with NI MAX / Keysight Connection Expert,
 run TEST_CHECKLIST "Real instrument" section, fix differences, release final version.
