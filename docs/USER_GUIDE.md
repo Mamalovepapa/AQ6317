@@ -17,13 +17,29 @@ test spectrum (FBG, DFB laser, Broadband, Notch filter, FP laser): Disconnect, t
 Setting > Connection settings > Demo spectrum, then Connect.
 
 ## 3. Connect the analyzer (GPIB)
+### Before you connect
+- **Switch everything off first.** Turn off the analyzer and the PC before you plug in or unplug the
+  GPIB cable. Doing it with the power on can damage the analyzer.
+- **Use the GP-IB 1 port** on the back of the analyzer. The GP-IB 2 port is for other equipment; a PC
+  on that port cannot control the analyzer.
+- **Mains voltage and fuse.** The analyzer takes 100 to 120 V or 200 to 240 V. It needs a 3.15 A fuse:
+  fast-acting for 100 to 120 V, time-lag for 200 to 240 V. A unit from another country may have the
+  wrong fuse or power cord, so check before the first switch-on. The plug must have an earth contact.
+- **Light level.** The input measures up to +20 dBm. Do not connect more than that. The optical
+  connector is FC. Clean the fiber end first: dust gives wrong wavelengths and levels.
+- **Accurate values** need a 2-hour warm-up, then OPTICAL ALIGNMENT and WL CAL. Both are under SYSTEM
+  on the analyzer, not in this program. Do them after shipping and before a report that counts.
+
+### Connect
 1. Install a VISA driver for your GPIB-USB adapter: NI-VISA with NI-488.2 for a National Instruments
    adapter, or Keysight IO Libraries Suite for a Keysight adapter.
 2. Connect the adapter and the GPIB cable. Check that the adapter's own tool finds the analyzer
    (NI MAX or Keysight Connection Expert).
 3. On the analyzer, look up its address: SYSTEM > MY ADRS (0 to 30).
-4. In the program: Setting > Connection settings. Choose Mode GPIB, enter the GPIB address, and
-   keep Model on "Auto (*IDN?)". Use a timeout of at least 10 s. Then press Connect in the menu bar.
+4. In the program: Setting > Connection settings. Choose Mode GPIB and press Find: the
+   program looks on all GPIB adapters of the PC and fills in the board and address. If several
+   instruments are found, check the address against step 3. You can also enter both by hand; the board
+   is GPIB0 unless the PC has more than one adapter. Keep Model on "Auto (*IDN?)". Use a timeout of at least 10 s. Then press Connect in the menu bar.
 5. While connected, the analyzer's own keys are locked (REMOTE), except its LOCAL key. LOCAL (on the
    analyzer or in the program) gives them back; any command from the PC takes control again.
    Disconnect also gives them back.
@@ -67,7 +83,8 @@ Files go to `Documents\AQ6317` the first time; after that, to the last folder us
 ## 7. If something goes wrong
 | Message | What to do |
 |---|---|
-| Timeout, no answer | Check the GPIB address on the analyzer (SYSTEM > MY ADRS), the cable, and that the VISA driver sees the adapter. Then Connect again. |
+| Timeout, no answer | Check the GPIB address on the analyzer (SYSTEM > MY ADRS), that the cable is on the GP-IB 1 port, and that the VISA driver sees the adapter. Then Connect again. |
 | "This address is not an AQ6317" | Another instrument has that address. Check the address. |
+| "The analyzer shows warning ..." | The text after the number says what it means. HARDWARE FAULT (200 to 204) means that the analyzer itself has a problem: stop measuring. At 200 (fan stopped) switch it off. |
 | A message in red | Read the log (View > Show log). Errors never close the program. |
 | "Could not load ...: not a trace file" | Load CSV reads only files saved by this program with File > Save CSV. |

@@ -110,6 +110,11 @@ decimal only, so center ± span/2 could be 0.05 nm off.
   `SWEEP?` is asked as a backup. There is no time limit: many averages can take long.
 - REPEAT / AUTO: the next sweep clears DT RDY at once (manual p. 9-60), so the trace is also
   read every 1 s. The picture can then be partly old and partly new, like on the analyzer.
+- STOP goes first: in REPEAT / AUTO the worker looks for a waiting job before each trace, and a FIX
+  trace is read once, not every second. One trace of 20001 points is about 360 KB (levels and wavelengths).
+  After STOP all shown traces are read once more, so the PC has what the analyzer shows.
+- Every sweep start leads to one full read of the settings (SINGLE: at the end; REPEAT / AUTO: at the
+  first refresh), because somebody may have used the analyzer's own keys after LOCAL.
 - LOCAL stops the polling; the next command takes the analyzer back to REMOTE.
 - Connection lost: any VISA error except a timeout, or 3 timeouts in a row.
 
@@ -123,7 +128,10 @@ class Transport(Protocol):
     def read_stb(self) -> int: ...          # serial poll status byte
     def go_to_local(self) -> None: ...
 ```
-- VisaTransport resource: `GPIB0::<address>::INSTR`, termination CR LF.
+- VisaTransport resource: `GPIB<board>::<address>::INSTR`, termination CR LF. `find()` lists the
+  instruments on all GPIB adapters; it runs in the worker like all other I/O (signal `instruments_found`).
+- After a timeout the reply may still come. VisaTransport reads it away before the next query, so an
+  old reply is never taken for the new one. A device clear is not allowed (it resets the analyzer).
 - SimTransport keeps a state dict and produces traces; it applies the same
   reply format (count first, comma-separated) and sets status bit 0 when its
   simulated sweep finishes (sweep time ~1–2 s, so REPEAT looks real).

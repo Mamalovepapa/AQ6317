@@ -38,9 +38,13 @@ Items 2–8 are covered by automatic tests (`tests/test_keys.py`, `tests/test_wo
 501 points). Item 18: 30 minutes of random use on 2026-12-22 (38,539 actions, no exception).
 
 ## Real instrument (Phase 2)
+Before the first connection, with everything switched off: check the fuse for the local voltage, connect
+the GPIB cable to **GP-IB 1** (never plug or unplug it with the power on), then switch on and warm up.
+See USER_GUIDE section 3.
+
 | # | Test | Pass when |
 |---|---|---|
-| R1 | Find instrument in NI MAX / Connection Expert | address shown |
+| R1 | Find instrument in NI MAX / Connection Expert, then with Find in Connection settings | same board and address in both |
 | R2 | Connect | model from *IDN? (or manual choice), REMOTE lamp on analyzer |
 | R3 | Every Phase 1 key | analyzer screen changes the same way |
 | R4 | Read-back | all settings on PC equal analyzer screen |
@@ -48,7 +52,7 @@ Items 2–8 are covered by automatic tests (`tests/test_keys.py`, `tests/test_wo
 | R6 | LDATA/WDATA 20001 points | no timeout; count matches |
 | R7 | Peak value vs analyzer marker | equal within display resolution |
 | R8 | LOCAL | analyzer keys work again |
-| R9 | Unplug USB during REPEAT | error shown, app survives, reconnect works |
+| R9 | Unplug the USB plug of the adapter at the PC during REPEAT (never the GPIB cable) | error shown, app survives, reconnect works |
 | R10 | Commands that return CMDERR | listed and disabled for that model |
 | R11 | REPEAT for 10 minutes, `LDATA` read during the sweep | trace updates, no errors, sweep not disturbed |
 | R12 | SGL: log shows no "status byte did not report it" | status byte works with this adapter |
@@ -67,3 +71,8 @@ Items 2–8 are covered by automatic tests (`tests/test_keys.py`, `tests/test_wo
 | R25 | `LMEM5` and `WMEM5` for a full memory and for an empty one | same format as `LDATA` / `WDATA`? What comes back for an empty memory (count 0, no reply, CMDERR)? Needed before the PC can read the analyzer's own memory list |
 | R26 | FBG report Measure on a real grating (`THRK?`, `MODFT?`, `SWTHR3.00`, `ANA?`) | λc and Δλ match the analyzer's own SPEC WD THRESH 3 dB readout; on an older AQ6317, do `THRK?` / `MODFT?` answer? |
 | R27 | `*IDN?` on the unit that arrives; Model set to the other one in Connection settings | the reply's model is used and a warning names both; with no reply the chosen model is used |
+| R28 | `MSRL` (NEXT SRCH LEFT) with a peak on the left of the marker | marker moves left. The manual prints this code only once and it does not match `NSRR`; if CMDERR, ask before changing it |
+| R29 | REPEAT with 20001 points and traces A, B, C shown; note the seconds per `LDATA` in the log; press STOP | STOP works after at most one trace (two data reads) |
+| R30 | On the older AQ6317: connect and read the log | each code it does not know costs about 4 s once and is listed as not supported; note the list |
+| R31 | LOCAL, change RES and a trace mode on the analyzer, then SGL from the PC | the PC shows the new settings after the sweep |
+| R32 | Cause a warning (e.g. RES 0.01, SPAN 1200, SMPL 101, then SGL) | log shows "warning 1" with its text; same as on the analyzer screen |

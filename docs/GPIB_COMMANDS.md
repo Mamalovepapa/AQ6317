@@ -83,7 +83,7 @@ sweep is allowed; check it on hardware (TEST_CHECKLIST R11).
 |---|---|---|---|---|
 | `SRQ1` / `SRQ0` | – | SRQ enable / disable (default off). Query `SRQ?` → 1/0 | 9-37, 9-59 | MANUAL |
 | `SRMSK***` | 0–255 | bits set to 1 are masked (e.g. `SRMSK5` masks bits 0 and 2). Query `SRMSK?` | 9-37, 9-60 | MANUAL |
-| `WARN?` | – | last warning number. Reply `WARN ***` (header form) | 9-40, 9-58 | MANUAL |
+| `WARN?` | – | last warning number. Reply `WARN ***` (header form). Meanings: Table 5-4, p. 5-209 to 5-211 (`WARNINGS` in commands.py); 200 to 204 are hardware faults | 9-40, 9-58 | MANUAL |
 
 Status byte (Table 9-6, p. 9-60): bit 0 DT RDY (sweep completed), bit 1 DONE (FD copy
 program end / optical output setup done), bit 2 WARN (`WARN?` gives the number), bit 3 CMDERR
@@ -371,13 +371,17 @@ the wavelength fields are `***.****` THz. Header present only with `HD1`.
 - LOCAL from the PC: send GTL (pyvisa `inst.control_ren(...)` with the
   address-GTL option) — check the exact constant name in the installed PyVISA version.
   GTL is a GPIB interface message, not a program code; there is no LOCAL code in Table 9-2.
-- GPIB address 0–30, set on the analyzer: [SYSTEM] > <MY ADRS> (9.2.3, p. 9-4).
+- GPIB address 0–30, set on the analyzer: [SYSTEM] > <MY ADRS> (9.2.3, p. 9-4). Default 1.
+- Two ports: only GP-IB 1 controls the analyzer; GP-IB 2 is for a tunable laser (p. 9-2).
+- Switch both sides off before connecting or disconnecting the cable (p. 9-3).
 - Characters beyond the 512-byte receive buffer are ignored (blanks not counted).
 
 ## AQ6317 vs AQ6317B
 This list is from the AQ6317B manual. The older AQ6317 may lack some codes
 (e.g. frequency-resolution, some analysis). If `*IDN?` times out or a code returns
 CMDERR, mark that function unsupported for that model — do not guess alternatives.
+The driver does this for its optional queries: 3 s timeout, then the CMDERR bit decides. Without CMDERR it
+checks that `CTRWL?` still answers and asks once more, so one missed reply never disables a function.
 
 ## Soft-key menus (manual chapter 5, section 5.1)
 For each key group in SPEC 3.2: the soft keys in the analyzer's order (from the menu
