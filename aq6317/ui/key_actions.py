@@ -139,12 +139,33 @@ class Label:
 
 
 @dataclass(frozen=True)
+class Memory:
+    """SAVE x→MEM / RECALL MEM→x: ask for the memory number (0 ... 31), then save or recall."""
+    method: str
+    trace: str
+    command: c.Number
+    title: str
+
+
+@dataclass(frozen=True)
+class MemoryList:
+    """Show the PC's memory list (the analyzer's list window has no GPIB code). close: ENTER / CANCEL."""
+    close: bool = False
+
+
+@dataclass(frozen=True)
+class ListKind:
+    """LBL LIST CONDTN: label list or condition list. A PC setting: nothing is sent."""
+
+
+@dataclass(frozen=True)
 class TraceList:
     """TRACE LIST: the analyzer's own window has no GPIB code, so the PC shows its own list."""
 
 
 Action = (Entry | Pick | Flip | Run | Set | Select | Pulse | Do | Ask | Digits | Method | Threshold | Analysis1
-          | TraceMode | TraceNumber | TraceShown | NextTrace | CopyTrace | Label | TraceList)
+          | TraceMode | TraceNumber | TraceShown | NextTrace | CopyTrace | Label | TraceList | Memory
+          | MemoryList | ListKind)
 
 # CENTER 1-6 presets: the values shown on the keys in menus.py
 CENTER_PRESETS = {"CENTER 1\n1310.00nm": 1310.00, "CENTER 2\n1550.00nm": 1550.00,
@@ -256,6 +277,14 @@ ACTIONS: dict[tuple[str, str], Action] = {
     **{("SPLIT", f"TRACE {t}"): Flip(c.SPLIT_POSITION[t], f"split_{t.lower()}") for t in c.TRACES},
     ("SPLIT", "UPPER\nHOLD"): Flip(c.UPPER_HOLD, "upper_hold"),
     ("SPLIT", "LOWER\nHOLD"): Flip(c.LOWER_HOLD, "lower_hold"),
+    # [MEMORY]
+    ("MEMORY", "SAVE"): MemoryList(), ("MEMORY", "RECALL"): MemoryList(), ("MEMORY", "MEMORY\nLIST"): MemoryList(),
+    **{("SAVE", f"SAVE\n{t}→MEM"): Memory("save_trace", t, c.SAVE_TRACE[t], f"Save trace {t} to memory")
+       for t in c.TRACES},
+    **{("RECALL", f"RECALL\nMEM→{t}"): Memory("recall_trace", t, c.RECALL_TRACE[t], f"Recall memory to trace {t}")
+       for t in c.TRACES},
+    **{(menu, "LBL LIST\nCONDTN"): ListKind() for menu in ("SAVE", "RECALL", "MEMORY LIST")},
+    **{(menu, key): MemoryList(close=True) for menu in ("SAVE", "RECALL") for key in ("ENTER", "CANCEL")},
     # The same marker keys are in two or three menus.
     **{(menu, label): action for menu in ("MARKER", "PEAK SEARCH") for label, action in {
         "SET\nMARKER 1&2": Do("set_marker_1_2"),

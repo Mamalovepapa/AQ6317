@@ -132,3 +132,9 @@ def test_parse_linear_level():
 def test_a_query_is_refused_where_the_manual_has_none():
     with pytest.raises(ValueError):
         c.MARKER.query
+
+
+def test_the_label_code_has_the_documented_form():
+    assert "LBL'text'" in ROWS and "VERIFY" not in ROWS["LBL'text'"]
+    assert c.label_code("text") == "LBL'text'"
+    assert c.LABEL_PATTERN.fullmatch(c.label_code("FBG lot 42")).group(1) == "FBG lot 42"

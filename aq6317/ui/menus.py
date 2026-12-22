@@ -92,12 +92,14 @@ SPLIT_MENU = Menu("SPLIT", [[
     _toggle("LOWER\nHOLD", "lower_hold"), RETURN]])
 
 _LIST_KEY = _toggle("LBL LIST\nCONDTN", "memory_list", ("LBL", "CONDTN"))
+# The PC asks for the memory number in a pop-up; ENTER and CANCEL only go back (and close the list).
 SAVE_MENU = Menu("SAVE", [[
     _entry("SAVE\nA→MEM"), _entry("SAVE\nB→MEM"), _entry("SAVE\nC→MEM"), _LIST_KEY,
-    K("ENTER"), K("CANCEL"), RETURN]])
+    K("ENTER", back=True), K("CANCEL", back=True), RETURN]])
 RECALL_MENU = Menu("RECALL", [[
-    _entry("RECALL\nMEM→A"), _entry("RECALL\nMEM→B"), _entry("RECALL\nMEM→C"),
-    K("ENTER"), K("CANCEL"), RETURN]])
+    _entry("RECALL\nMEM→A"), _entry("RECALL\nMEM→B"), _entry("RECALL\nMEM→C"), _LIST_KEY,
+    K("ENTER", back=True), K("CANCEL", back=True), RETURN]])
+MEMORY_LIST_MENU = Menu("MEMORY LIST", [[_LIST_KEY, RETURN]])
 
 
 # ------------------------------------------------- menus that depend on the state
@@ -218,7 +220,8 @@ MENUS: dict[str, Menu] = {m.name: m for m in (
         _toggle("MASK LINE", "mask_line", ("VERT", "HRZN")), K("GRAPH\nCLEAR"),
     ]]),
     # 5.1.13
-    Menu("MEMORY", [[K("SAVE", sub=SAVE_MENU), K("RECALL", sub=RECALL_MENU), K("MEMORY\nLIST")]]),
+    Menu("MEMORY", [[K("SAVE", sub=SAVE_MENU), K("RECALL", sub=RECALL_MENU),
+                     K("MEMORY\nLIST", sub=MEMORY_LIST_MENU)]]),
 )}
 
 # Front-panel key groups of SPEC 3.2 that open a soft-key menu.

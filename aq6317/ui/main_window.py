@@ -35,6 +35,7 @@ from aq6317.ui import value_entry
 from aq6317.ui.menus import MENU_KEYS, SoftKey
 from aq6317.ui.report_tab import ReportTab
 from aq6317.ui.softkeys import SoftKeyColumn
+from aq6317.ui.memory_list import MemoryBook, MemoryListDialog
 from aq6317.ui.trace_list import TraceBook, TraceListDialog
 
 ERROR_COLOUR = "#D23A3A"
@@ -64,6 +65,9 @@ class MainWindow(QMainWindow):
         self.state = InstrumentState()
         self.trace_book = TraceBook()
         self.trace_list: TraceListDialog | None = None
+        self.memory_book = MemoryBook()
+        self.memory_list: MemoryListDialog | None = None
+        self._last_memory = ""
         self._settings = settings
         self._panel_extra = 0            # width added to the window for the front panel
         self.connection = self._load_connection(demo)
@@ -214,6 +218,7 @@ class MainWindow(QMainWindow):
         w.state_changed.connect(self._on_state)
         w.sweep_state.connect(self._on_sweep_state)
         w.trace_ready.connect(self._on_trace)
+        w.memory_done.connect(self._on_memory_done)
         w.log.connect(self._on_io)
         w.warning.connect(self._on_warning)
         w.error.connect(self._on_error)
@@ -225,6 +230,7 @@ class MainWindow(QMainWindow):
             self.actions_by_name[name].setEnabled(False)
         self.display.clear_traces()               # never show demo data as analyzer data
         self.trace_book.clear()
+        self.memory_book.clear()                  # what the PC saved: known for this connection only
         self.log(f"Connecting to {s.target} ...")
         self.worker.connect_instrument(create_transport(s.demo, s.spectrum), s.address, s.timeout_s * 1000)
 
@@ -405,6 +411,22 @@ class MainWindow(QMainWindow):
                     call("set_label", text)
             case ka.TraceList():
                 self.show_trace_list()
+            case ka.Memory(method=method, trace=trace, command=cmd, title=title):
+                value = value_entry.ask_number(self, title, cmd, self._last_memory)
+                if value is not None:
+                    self._last_memory = f"{value:g}"
+                    call(method, trace, value)
+            case ka.MemoryList(close=close):
+                if close:
+                    if self.memory_list is not None:
+                        self.memory_list.close()
+                else:
+                    self.show_memory_list()
+            case ka.ListKind():
+                kind = "CONDTN" if s.options["memory_list"] == "LBL" else "LBL"
+                s.select_option("memory_list", kind)
+                self.softkeys.apply_state(s)
+                self.show_memory_list()
 
     def _edge_check(self, command: c.Number):
         """START and STOP must fit each other; the analyzer keeps the one that is not changed."""
@@ -462,6 +484,30 @@ class MainWindow(QMainWindow):
         self.trace_list.refresh(self.trace_book.rows(self.state))
         self.trace_list.show()
         self.trace_list.raise_()
+
+    def show_memory_list(self) -> None:
+        if self.memory_list is None:
+            self.memory_list = MemoryListDialog(self)
+        self._refresh_memory_list(force=True)
+        self.memory_list.show()
+        self.memory_list.raise_()
+
+    def _refresh_memory_list(self, force: bool = False) -> None:
+        if self.memory_list is not None and (force or self.memory_list.isVisible()):
+            kind = self.state.options["memory_list"]
+            self.memory_list.refresh(kind, self.memory_book.rows(kind))
+
+    @Slot(str, str, int)
+    def _on_memory_done(self, method: str, trace: str, number: int) -> None:
+        """Like the analyzer's message line: "A → MEM12" after a save, "MEM12 → A" after a recall."""
+        if method == "save_trace":
+            self.memory_book.saved(number, trace, self.state, self.trace_book.records.get(trace))
+            self.log(f"{trace} → MEM{number:02d}")
+        else:
+            record = self.memory_book.records.get(number)
+            self.trace_book.recalled(trace, record.data if record else None, f"MEM{number:02d}")
+            self.log(f"MEM{number:02d} → {trace}")
+        self._refresh_memory_list()
 
     def _refresh_trace_list(self) -> None:
         if self.trace_list is not None and self.trace_list.isVisible():

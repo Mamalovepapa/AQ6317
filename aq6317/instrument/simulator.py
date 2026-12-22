@@ -26,7 +26,10 @@ format of the manual (Table 9-4) and copies the traps of the real unit:
   and mask line are kept and read back. A new side for a trace ends the holds with WARNING; SPLIT
   and NORMAL end them too. A hold in NORMAL display is ignored with WARNING (VERIFY). The noise mask
   is a screen function: LDATA stays unmasked here (VERIFY); the PC masks the drawing.
-Not simulated yet (PLAN step 5): SMSR, memory. Those codes set CMDERR here.
+- memory (p. 5-94 ... 5-99): 32 memories, empty at the start. SAVEx keeps what trace x holds now;
+  RCLx puts it into trace x, which becomes FIX (VERIFY). An empty memory gives WARN (error 107).
+  CALCULATE C follows a recalled A or B (p. 5-82).
+Not simulated yet: SMSR, LMEM / WMEM (memory data output). Those codes set CMDERR here.
 """
 
 from __future__ import annotations
@@ -308,6 +311,7 @@ class Simulator:
         self._upper = {"A": True, "B": True, "C": False}   # ULTRx?: 1 UP, 0 LOW
         self._holds: dict[bool, dict[str, int]] = {}       # side (True = upper) -> modes before the hold
         self._label = ""
+        self._memory: dict[int, tuple[np.ndarray, np.ndarray, bool]] = {}   # number -> (nm, level, C in dB)
 
         self._marker: float | None = None                  # moving marker, nm; it sits on the active trace
         self._fixed_markers: dict[int, tuple[float, float]] = {}       # number -> (nm, dBm)
@@ -438,7 +442,7 @@ class Simulator:
         if code in self._actions:
             self._actions[code]()
             return
-        label = re.fullmatch(r"LBL'([^']*)'", code)
+        label = c.LABEL_PATTERN.fullmatch(code)
         if label:
             if len(label.group(1)) <= c.LABEL_MAX:
                 self._label = label.group(1)
@@ -479,6 +483,8 @@ class Simulator:
             if self._set_trace_number(name, value):
                 return
             if self._set_display(name, value):
+                return
+            if self._memory_operation(name, value):
                 return
             if name in (c.START.code, c.STOP.code) and self._set_edge(name, value):
                 return
@@ -1077,6 +1083,40 @@ class Simulator:
                 self._set_bits(c.STB_WARN)
             elif mode != 1:
                 self._set_mode(t, mode)
+
+    # ----------------------------------------------------------------- memory
+    def _memory_operation(self, name: str, value: float) -> bool:
+        """SAVEA / SAVEB / SAVEC and RCLA / RCLB / RCLC with a memory number 0 ... 31."""
+        for operation, table in (("save", c.SAVE_TRACE), ("recall", c.RECALL_TRACE)):
+            for t, command in table.items():
+                if name != command.code:
+                    continue
+                try:
+                    number = command.check(value)
+                except c.RangeError:
+                    return False
+                if number != int(number):
+                    return False
+                if operation == "save":
+                    self._save(t, int(number))
+                else:
+                    self._recall(t, int(number))
+                return True
+        return False
+
+    def _save(self, t: str, number: int) -> None:
+        wl, level = self._trace(t)
+        self._memory[number] = (wl.copy(), level.copy(), t == "C" and self._c_db)
+
+    def _recall(self, t: str, number: int) -> None:
+        if number not in self._memory:
+            self._set_bits(c.STB_WARN)                   # error 107: the memory holds no waveform
+            return
+        wl, level, db = self._memory[number]
+        self._set_mode(t, 1)
+        self._traces[t] = (wl.copy(), level.copy())
+        if t == "C":
+            self._c_db = db
 
     # --------------------------------------------------------------- actions
     def _peak_of_active(self) -> tuple[float, float]:

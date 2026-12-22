@@ -24,7 +24,8 @@ MAX_TIMEOUTS = 3                     # this many in a row while polling = connec
 # Driver methods that change trace data or which traces are shown: read the traces again
 # (during a sweep the next refresh does that anyway).
 TRACE_METHODS = frozenset({"set_trace_mode", "set_trace_number", "copy_trace", "set_trace_shown",
-                           "clear_graph"})
+                           "clear_graph", "recall_trace"})
+MEMORY_METHODS = frozenset({"save_trace", "recall_trace"})      # True from the driver = done
 
 _QUIT = object()
 
@@ -38,6 +39,7 @@ class InstrumentWorker(QThread):
     log = Signal(str)                            # commands and replies
     warning = Signal(str)
     error = Signal(str)
+    memory_done = Signal(str, str, int)          # "save_trace" / "recall_trace", trace, memory number
 
     def __init__(self, parent=None, clock: Callable[[], float] = time.monotonic):
         super().__init__(parent)
@@ -171,7 +173,9 @@ class InstrumentWorker(QThread):
     def _call_driver(self, method: str, args: tuple) -> None:
         driver = self._require()
         try:
-            getattr(driver, method)(*args)
+            result = getattr(driver, method)(*args)
+            if method in MEMORY_METHODS and result is True:
+                self.memory_done.emit(method, args[0], int(round(args[1])))
         finally:
             if self._driver is driver:
                 self._refresh(traces=method in TRACE_METHODS and self._sweeping is None)

@@ -117,6 +117,7 @@ class AQ6317:
         self._next_check = 0.0
         self._held = 0                   # status bits read early, still to be reported by poll()
         self._relative_c = False         # trace C holds dB, not dBm (after A-B, B-A, NORMALIZE)
+        self._memory_db: dict[int, bool] = {}     # memories saved from here: True = trace C in dB
         self._forget_markers()
 
     # --------------------------------------------------------------- connection
@@ -124,6 +125,7 @@ class AQ6317:
         """Open, identify, set the data format. Returns the model name."""
         self._unsupported.clear()
         self._held = 0
+        self._memory_db.clear()
         self._forget_markers()
         self._timeout_ms = timeout_ms
         self._t.open(address, timeout_ms)
@@ -492,7 +494,11 @@ class AQ6317:
             self._need_lines()
         if name == "ON" and command is c.AUTO_ANALYSIS and self._selected is None:
             raise InstrumentError("Run SPEC WD or ANALYSIS1 first: AUTO ANALYSIS repeats it after each sweep")
-        self._write(command.set(name))
+        text = command.set(name)
+        display = command in c.SPLIT_POSITION.values() or command in (c.UPPER_HOLD, c.LOWER_HOLD)
+        if display:
+            self._report_warning("")                    # an older WARN must not get the reason below
+        self._write(text)
         actual = int(self._number(command.query))
         if actual != command.names.index(name):
             self._warn(f"{command.code}: the analyzer did not accept {name}")
@@ -500,9 +506,9 @@ class AQ6317:
             self._auto_analysis, self._auto_failed = bool(actual), False
         elif command is c.AUTO_SEARCH:
             self._auto_search = bool(actual)
-        elif command in c.SPLIT_POSITION.values():
+        elif display and command in c.SPLIT_POSITION.values():
             self._report_warning("a trace changed side, so UPPER / LOWER HOLD ended")
-        elif command in (c.UPPER_HOLD, c.LOWER_HOLD):
+        elif display:
             self._report_warning("a trace mode was changed during the hold, or the display is not split")
 
     def set_choice(self, command: c.Choice, name: str) -> None:
@@ -565,6 +571,35 @@ class AQ6317:
     def clear_graph(self) -> None:
         """GRAPH CLEAR: traces A, B and C get no data (p. 5-88)."""
         self._write(c.CLEAR_GRAPH)
+
+    # ------------------------------------------------------------------- memory
+    def save_trace(self, trace: str, number: float) -> bool:
+        """SAVE A / B / C → MEM 0 ... 31. There is no query: the status byte shows a refusal."""
+        command = c.SAVE_TRACE.get(trace)
+        if command is None:
+            raise c.RangeError(f"unknown trace {trace!r}")
+        text = command.set(number)                      # raises RangeError before sending
+        self._report_warning("")                        # an older WARN must not count for this code
+        self._write(text)
+        if self._report_warning(f"memory {int(command.check(number))} was not written"):
+            return False
+        self._memory_db[int(command.check(number))] = trace == "C" and self._relative_c
+        return True
+
+    def recall_trace(self, trace: str, number: float) -> bool:
+        """RECALL MEM 0 ... 31 → A / B / C. An empty memory gives WARNING (error 107)."""
+        command = c.RECALL_TRACE.get(trace)
+        if command is None:
+            raise c.RangeError(f"unknown trace {trace!r}")
+        text = command.set(number)
+        self._report_warning("")                        # an older WARN must not count for this code
+        self._write(text)
+        n = int(command.check(number))
+        if self._report_warning(f"memory {n} holds no waveform, trace {trace} is unchanged"):
+            return False
+        if trace == "C":                    # dB or dBm: known only for memories saved from here (VERIFY)
+            self._relative_c = self._memory_db.get(n, False)
+        return True
 
     def _read_display(self, state: dict[str, Any], options: dict[str, str], key_values: dict[str, str]) -> None:
         """NORMAL / SPLIT, the side of each trace, the holds, the noise mask and the label."""
@@ -816,17 +851,19 @@ class AQ6317:
         self._log(f"{text} -> {shown.strip()}")
         return reply
 
-    def _report_warning(self, reason: str) -> None:
-        """Display settings that the analyzer takes with WARNING (p. 5-89): say so now, not at the
-        next sweep. The other status bits wait for poll()."""
+    def _report_warning(self, reason: str) -> bool:
+        """Settings that the analyzer refuses or takes with WARNING (display p. 5-89, memory
+        error 107): say so now, not at the next sweep. The other status bits wait for poll().
+        True = WARN was set."""
         try:
             stb = self._t.read_stb()
         except TransportTimeout:
-            return
+            return False
         self._held |= stb & ~c.STB_WARN
         if stb & c.STB_WARN:
             number = self._query(c.WARNING_QUERY).strip()
             self._warn(f"The analyzer shows warning {number}" + (f": {reason}" if reason else ""))
+        return bool(stb & c.STB_WARN)
 
     def _after_no_reply(self) -> None:
         """A query the analyzer cannot answer also sets CMDERR. The caller reports it as "no reply",

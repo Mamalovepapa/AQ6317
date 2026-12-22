@@ -1,11 +1,12 @@
 """TRACE LIST. The analyzer shows the measuring conditions of traces A, B and C in its own window,
 and GPIB has no code for that list. So the PC keeps its own: when the data of a trace changes,
-it notes the settings that were in use at that moment.
+it notes the settings that were in use at that moment. Data recalled from a memory keeps the
+conditions it was saved with, when the PC knows them (ui/memory_list.py).
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 
 import numpy as np
@@ -27,6 +28,9 @@ class TraceRecord:
     average: int
     time: str
     has_data: bool
+    mode: str = ""                   # trace mode when the data was made (for the memory ATTR)
+    source: str = ""                 # "MEM12": recalled from that memory
+    known: bool = True               # False: recalled data whose conditions the PC does not know
 
 
 class TraceBook:
@@ -35,20 +39,35 @@ class TraceBook:
     def __init__(self) -> None:
         self.records: dict[str, TraceRecord] = {}
         self._data: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+        self._recalled: dict[str, tuple[TraceRecord | None, str]] = {}
+
+    def recalled(self, trace: str, data: TraceRecord | None, source: str) -> None:
+        """The next data of this trace comes from a memory: it keeps the conditions it was saved with."""
+        self._recalled[trace] = (data, source)
 
     def note(self, trace: str, wl: np.ndarray, level: np.ndarray, state: InstrumentState) -> None:
         old = self._data.get(trace)
-        if old is not None and np.array_equal(old[0], wl) and np.array_equal(old[1], level):
+        recalled = self._recalled.pop(trace, None)
+        if recalled is None and old is not None and np.array_equal(old[0], wl) and np.array_equal(old[1], level):
             return                                           # same data (FIX): keep its conditions
         self._data[trace] = (wl, level)
-        self.records[trace] = TraceRecord(
-            float(wl[0]) if len(wl) else 0.0, float(wl[-1]) if len(wl) else 0.0, len(wl),
-            state.resolution_nm, state.sensitivity, state.average, datetime.now().strftime("%H:%M:%S"),
-            bool(len(level)) and bool(np.nanmax(level) > NO_DATA_DBM))
+        start, stop = (float(wl[0]), float(wl[-1])) if len(wl) else (0.0, 0.0)
+        has_data = bool(len(level)) and bool(np.nanmax(level) > NO_DATA_DBM)
+        now = datetime.now().strftime("%H:%M:%S")
+        if recalled is not None:
+            data, source = recalled
+            if data is None:
+                data = TraceRecord(start, stop, len(wl), 0.0, "", 0, now, has_data, known=False)
+            self.records[trace] = replace(data, start_nm=start, stop_nm=stop, points=len(wl), time=now,
+                                          has_data=has_data, source=source)
+            return
+        self.records[trace] = TraceRecord(start, stop, len(wl), state.resolution_nm, state.sensitivity,
+                                          state.average, now, has_data, state.trace_mode[trace])
 
     def clear(self) -> None:
         self.records.clear()
         self._data.clear()
+        self._recalled.clear()
 
     def rows(self, state: InstrumentState) -> list[tuple[str, ...]]:
         rows = []
@@ -58,9 +77,10 @@ class TraceBook:
             if r is None:
                 rows.append((t, state.trace_mode[t], shown, "", "", "", "", "", "", "not read"))
                 continue
+            when = r.time if r.has_data else "no data"
             rows.append((t, state.trace_mode[t], shown, f"{r.start_nm:.2f}", f"{r.stop_nm:.2f}", str(r.points),
-                         f"{r.resolution_nm:.2f}", r.sensitivity, str(r.average),
-                         r.time if r.has_data else "no data"))
+                         f"{r.resolution_nm:.2f}" if r.known else "", r.sensitivity, str(r.average) if r.known else "",
+                         f"{when} ({r.source})" if r.source else when))
         return rows
 
 

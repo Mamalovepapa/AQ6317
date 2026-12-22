@@ -240,3 +240,11 @@ def test_a_hold_ended_by_a_new_side_is_reported_at_once():
     r.osa.set_toggle(c.SPLIT_POSITION["A"], "LOW")                     # no sweep runs: no poll
     assert any("changed side" in text for text in r.warnings)
     assert r.osa.read_state()["options"]["upper_hold"] == "OFF"
+
+
+def test_an_old_warning_does_not_get_the_hold_reason():
+    r = Rig()
+    r.osa.set_choice(c.DISPLAY_MODE, "SPLIT")
+    r.osa.set_pulse_mode("LPF")                                          # WARN waits in the status byte
+    r.osa.set_toggle(c.SPLIT_POSITION["A"], "LOW")                       # no hold: no new warning
+    assert r.warnings and not any("changed side" in w for w in r.warnings)

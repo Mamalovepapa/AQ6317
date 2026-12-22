@@ -9,10 +9,10 @@ from PySide6.QtWidgets import QDialogButtonBox
 
 from aq6317.instrument import commands as c
 from aq6317.ui import key_actions as ka
-from aq6317.ui import main_window, value_entry
+from aq6317.ui import value_entry
 from aq6317.ui.menus import MENUS, NOT_IN_VERSION, PARAMETER_MENUS, PULSE_MENU, trace_menu, walk
 
-WIRED_MENUS = ("CENTER", "SPAN", "LEVEL", "SETUP", "MARKER", "PEAK SEARCH", "ANALYSIS", "TRACE", "DISPLAY")
+WIRED_MENUS = ("CENTER", "SPAN", "LEVEL", "SETUP", "MARKER", "PEAK SEARCH", "ANALYSIS", "TRACE", "DISPLAY", "MEMORY")
 TRACE_MENUS = [trace_menu(t) for t in "ABC"]                      # TRACE page 1 follows the active trace
 
 

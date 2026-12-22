@@ -242,9 +242,9 @@ def test_long_message_does_not_widen_the_window(window, qapp):
 
 
 def test_softkey_press_is_logged(window):
-    window.open_menu("MEMORY")                  # not wired yet
-    window.softkeys.buttons[2].click()
-    assert "[MEMORY] <MEMORY LIST> — not wired yet" in window.log_view.toPlainText()
+    window.open_menu("MEMORY")                  # every Phase 1 key is wired: a name that is not
+    window.softkeys.soft_key_pressed.emit("MEMORY", "NO SUCH KEY")
+    assert "[MEMORY] <NO SUCH KEY> — not wired yet" in window.log_view.toPlainText()
 
 
 # --------------------------------------------------------------------- general

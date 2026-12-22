@@ -8,6 +8,7 @@ tests/test_commands.py compares this file with that document. Codes marked VERIF
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass
 from typing import NamedTuple
 
@@ -329,6 +330,8 @@ UPPER_HOLD, LOWER_HOLD = Toggle("UHLD"), Toggle("LHLD")
 CLEAR_LABEL, CLEAR_GRAPH = "LBLCL", "CLR"
 LABEL_QUERY = "LBL?"                     # reply: the label text (p. 9-27)
 LABEL_MAX = 50
+_LABEL = "LBL"                             # LBL'text' (p. 9-27): built by label_code()
+LABEL_PATTERN = re.compile(rf"{_LABEL}'([^']*)'")      # for the simulator: one LBL'text' code
 NOISE_MASK = Number("NMSK", -100, 0, 0, "dBm", extra=(-999.0,), label="Noise mask")
 MASK_LINE = Toggle("MSKL", ("VERT", "HRZN"))
 SAVE_TRACE = {t: Number(f"SAVE{t}", 0, 31, label="Memory", has_query=False) for t in TRACES}
@@ -352,7 +355,7 @@ def label_code(text: str) -> str:
         raise RangeError("Label: empty (use LABEL CLEAR)")
     if len(text) > LABEL_MAX:
         raise RangeError(f"Label: {len(text)} characters, at most {LABEL_MAX}")
-    return f"LBL'{text}'"
+    return f"{_LABEL}'{text}'"
 
 
 def trace_mode_name(trace: str, reply: int) -> str:
@@ -397,6 +400,7 @@ def definitions() -> list[object]:
             "STB_DT_RDY", "STB_DONE", "STB_WARN", "STB_CMDERR", "STB_BUFOVR", "STB_RQS"}
     found = []
     for name, value in globals().items():
-        if name.isupper() and name not in skip and isinstance(value, (str, dict, Number, Toggle, Choice)):
+        if (name.isupper() and not name.startswith("_") and name not in skip
+                and isinstance(value, (str, dict, Number, Toggle, Choice))):
             found.extend(flatten(value))
     return found
