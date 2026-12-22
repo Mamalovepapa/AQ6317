@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import traceback
 from pathlib import Path
@@ -19,7 +20,8 @@ from PySide6.QtWidgets import QApplication
 
 STYLE_FILE = Path(__file__).parent / "ui" / "style.qss"
 ICON_DIR = Path(__file__).parent / "ui" / "icons"
-WINDOWS_FONTS = Path("/mnt/c/Windows/Fonts")   # only used when run under WSL for screenshots
+# Only used when Qt has no system fonts: under WSL, and in Qt's "offscreen" mode on Windows (tests).
+FONT_FOLDERS = (Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts", Path("/mnt/c/Windows/Fonts"))
 
 
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
@@ -35,12 +37,15 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
 
 
 def _ensure_fonts() -> None:
-    """Segoe UI / Consolas come with Windows. Under WSL, borrow them from the Windows folder."""
-    families = set(QFontDatabase.families())
-    if "Segoe UI" in families or not WINDOWS_FONTS.is_dir():
+    """Segoe UI / Consolas come with Windows. Where Qt does not see them (WSL, or the offscreen
+    mode the tests use on Windows), load them from the Windows font folder."""
+    if "Segoe UI" in set(QFontDatabase.families()):
+        return
+    folder = next((f for f in FONT_FOLDERS if f.is_dir()), None)
+    if folder is None:
         return
     for name in ("segoeui.ttf", "segoeuib.ttf", "seguisb.ttf", "consola.ttf", "consolab.ttf"):
-        f = WINDOWS_FONTS / name
+        f = folder / name
         if f.is_file():
             QFontDatabase.addApplicationFont(str(f))
 
