@@ -142,7 +142,8 @@ class Transport(Protocol):
 3. Broadband (LED/ASE) source.
 4. Notch filter: the broadband source through a 0.40 nm wide, 20 dB deep notch at 1550.00 nm
    (for SPEC WD NOTCH).
-5. FP laser: 13 modes, 0.8 nm apart, under a 4 nm wide envelope, top mode −10 dBm at 1550.00 nm
+5. FBG transmission: lamp light at -30 dBm through a grating 1.9 nm wide and 27 dB deep.
+6. FP laser: 13 modes, 0.8 nm apart, under a 4 nm wide envelope, top mode −10 dBm at 1550.00 nm
    (for ANALYSIS1 FP-LD).
 Add small random noise each sweep. Respect center/span/resolution/sampling points.
 
@@ -178,13 +179,17 @@ Wavelength (nm),Level (dBm)
 ```
 Levels are written as the analyzer sent them (dB for trace C after A-B, B-A, NORMALIZE;
 −210 = no data). Reading checks that the number of rows equals `Points` and refuses the file
-otherwise (rule 5). Load CSV is view only: nothing is sent to the analyzer.
+otherwise (rule 5). Load trace also reads the analyzer's own text files (p. 7-21). It is view only: nothing is sent to the analyzer.
 
 ### FBG report (`report/fbg_report.py`, `ui/report_tab.py`)
-`driver.measure_fbg()`: THRK 1.00 and MODFT 0 if they differ, then `SWTHR3.00` (THRESH at
-3 dB) on the active trace. ANA? gives λc (the middle of the width, p. 8-9) and the FWHM. These
-settings stay on the analyzer. Reflectivity and loss are typed in. The TXT file (CR LF) lists the
-SPEC 3.4 fields; a field with no value is written as "-", never 0.
+`driver.measure_fbg(setup)`:
+- transmission: NCHTH 3.0 and NCHMOD 0 if they differ, then `SW4` and `ANA?`. Loss from the trace: highest level
+  minus the lowest inside the width; R = 1 - 10^(-loss/10) (26.96 dB gives the 99.80 % of O/E Land's sample).
+  NOTCH takes the outermost points 3 dB below the higher side (p. 5-183), so an uneven light level can give a
+  width that is too wide: the driver warns when a side is more than 1 dB lower. A trace that is not a dip is refused.
+- reflection: THRK 1.00 and MODFT 0 if they differ, then `SWTHR3.00` (THRESH at 3 dB, center = middle).
+- markers: `MKR?1`, `MKR?2`, `L1MK?`, `L2MK?`, like the old program (width L2 - L1, loss marker 2 - marker 1).
+`report/fbg_pdf.py` draws the report page. In demo mode the spectrum chooses the setup.
 
 ## Packaging
 PyInstaller spec with PySide6 + pyqtgraph; exclude unused Qt modules to keep size down.
