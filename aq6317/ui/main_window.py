@@ -49,6 +49,7 @@ IDLE_COLOUR = "#8A94A0"
 NOT_WIRED = "not wired yet"
 KEYPAD_NOTE = ("the keypad is not used in this version. Press a soft key (for example "
                "CENTER) to type a value")
+MEASURING = "Measuring the grating ..."
 LATER = "Available in a later step"
 
 MIN_SIZE = QSize(640, 520)
@@ -568,7 +569,7 @@ class MainWindow(QMainWindow):
     def measure_fbg(self) -> None:
         if self._check_connected():
             self._fbg_trace = self.state.options["active_trace"]
-            self.log("Measuring the grating ...")           # an old error must not stay in the status bar
+            self.log(MEASURING)           # an old error must not stay in the status bar
             self.worker.call("measure_fbg", self.report_tab.setup())
 
     @Slot(object)
@@ -577,8 +578,10 @@ class MainWindow(QMainWindow):
                                       result.loss_db, result.reflectivity_pct)
         loss = "" if result.loss_db is None else (f", loss {result.loss_db:.2f} dB, reflectivity "
                                                   f"{result.reflectivity_pct:.2f} %")
-        self._append_log(f"FBG: center {result.center_nm:.3f} nm, FWHM {result.fwhm_nm:.3f} nm{loss} "
-                         f"(trace {self._fbg_trace}, {result.method})")
+        # A warning about this measurement came first: it stays in the status bar.
+        show = self.log if self.status_labels["message"].text() == MEASURING else self._append_log
+        show(f"FBG: center {result.center_nm:.3f} nm, FWHM {result.fwhm_nm:.3f} nm{loss} "
+             f"(trace {self._fbg_trace}, {result.method})")
 
     def save_report_pdf(self) -> None:
         """The report page: product data, requirements, values and the measured trace."""

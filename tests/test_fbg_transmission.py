@@ -211,11 +211,19 @@ def test_measure_fills_all_four_values_and_saves_the_pdf(qapp, dip, tmp_path):
     assert "old error" not in dip.status_labels["message"].text()
     wait_until(qapp, lambda: tab.loss.value() > 20)
     assert tab.reflectivity.value() == pytest.approx(reflectivity_pct(tab.loss.value()), abs=0.01)
+    assert dip.status_labels["message"].text().startswith("FBG: center 1550")
     assert tab.fwhm.value() == pytest.approx(2.0, abs=0.1)
     tab.serial.setText("6097-1-1")
     tab.save_pdf_button.click()
     (p,) = tmp_path.glob("AQ6317_FBG_*.pdf")
     assert p.stat().st_size > 3000
+
+
+def test_a_warning_stays_in_the_status_bar_after_the_result(qapp, dip):
+    dip.measure_fbg()
+    dip._on_warning("The trace is uneven beside the dip")
+    wait_until(qapp, lambda: dip.report_tab.loss.value() > 20)
+    assert "uneven" in dip.status_labels["message"].text()
 
 
 def test_reflectivity_follows_a_loss_that_is_typed(qapp, window):
