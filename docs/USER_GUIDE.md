@@ -13,7 +13,7 @@ mode with a built-in simulator.
 
 ## 2. Demo mode
 The first start is in demo mode, and the program connects to the simulator at once. To pick another
-test spectrum (FBG, DFB laser, Broadband, Notch filter, FP laser): Disconnect, then
+test spectrum (FBG, FBG transmission, DFB laser, Broadband, Notch filter, FP laser): Disconnect, then
 Setting > Connection settings > Demo spectrum, then Connect.
 
 ## 3. Connect the analyzer (GPIB)
@@ -64,16 +64,19 @@ Files go to `Documents\AQ6317` the first time; after that, to the last folder us
 - File > Save CSV: one trace (A, B or C) as wavelength and level columns, with the settings at the
   top. It opens in Excel.
 - File > Save PNG: a picture of the analyzer screen.
-- File > Load CSV: shows a saved trace on the screen as a cyan "FILE" curve, for comparison. Nothing
-  is sent to the analyzer. File > Clear loaded CSV removes it.
+- File > Load trace: shows a saved CSV, or a TXT trace file saved by the analyzer itself, as a cyan
+  "FILE" curve. Nothing is sent to the analyzer. File > Clear loaded CSV removes it.
 - FBG Report tab:
-    1. Show the grating on the analyzer's active trace (trace A by default).
-    2. Press Measure. The analyzer measures the width 3 dB below the peak (SPEC WD THRESH 3.00 dB,
-       K 1.00). The center wavelength is the middle of that width, and the width is the FWHM.
-       These settings stay on the analyzer afterwards.
-    3. Type in reflectivity, loss, maker, grating length and fiber length. A field showing "-"
-       has no value and is written as "-" in the report.
-    4. Save TXT (opens in Notepad) and Save PNG (the screen with the measurement).
+    1. Show the grating on the analyzer's active trace (trace A by default) and choose the Setup:
+        - Transmission (dip): width 3 dB below the highest level, center in the middle, loss = highest
+          level minus the bottom of the dip, reflectivity worked out from the loss.
+        - Reflection (peak): width and center. Type in reflectivity and loss.
+        - Markers: put marker 1 at the bottom of the dip, marker 2 on the highest level, and line markers
+          L1 and L2 on the 3 dB points. Use this when the light level is not flat beside the dip.
+    2. Press Measure and read the log: it warns when a value may be wrong. The settings stay on the
+       analyzer afterwards. Every value can be corrected by hand.
+    3. Fill in the product data and the requirements. An empty field is written as "-" or "N.A.".
+    4. Save PDF (the report page with the graph), Save TXT (Notepad) or Save PNG (the screen).
 
 ## 6. Not in this version
 - FLOPPY, PROGRAM, ADVANCE and printing are greyed.
@@ -87,4 +90,4 @@ Files go to `Documents\AQ6317` the first time; after that, to the last folder us
 | "This address is not an AQ6317" | Another instrument has that address. Check the address. |
 | "The analyzer shows warning ..." | The text after the number says what it means. HARDWARE FAULT (200 to 204) means that the analyzer itself has a problem: stop measuring. At 200 (fan stopped) switch it off. |
 | A message in red | Read the log (View > Show log). Errors never close the program. |
-| "Could not load ...: not a trace file" | Load CSV reads only files saved by this program with File > Save CSV. |
+| "Could not load ...: not a trace file" | Load trace reads CSV files of this program and trace TXT files saved by the analyzer (wavelength axis, not THz). |

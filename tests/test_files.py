@@ -10,7 +10,7 @@ from helpers import wait_until
 from test_instrument import Rig
 
 from aq6317.instrument import commands as c
-from aq6317.instrument.driver import InstrumentError
+from aq6317.instrument.driver import REFLECTION, InstrumentError
 from aq6317.report.fbg_report import NOT_GIVEN, FbgReport
 from aq6317.report.trace_csv import TraceFile, TraceFileError, read_trace, write_trace
 from aq6317.ui import files
@@ -103,9 +103,9 @@ def test_a_value_not_given_is_not_written_as_zero():
 def test_fbg_measure_is_thresh_3db_with_k_1():
     rig = Rig()
     rig.sim.receive("THRK2.00,MODFT1\r\n")                  # the user had set other values
-    result = rig.osa.measure_fbg()
-    center, fwhm = result.values[0], result.values[1]
-    assert result.kind == "THRESH" and result.threshold == 3.0
+    result = rig.osa.measure_fbg(REFLECTION)
+    center, fwhm = result.center_nm, result.fwhm_nm
+    assert "THRESH 3.00 dB" in result.method
     assert center == pytest.approx(1550.0, abs=0.01)
     assert fwhm == pytest.approx(np.hypot(0.2, 0.05), abs=0.02)     # the FBG widened by RES 0.05 nm
     sent = [t for t in rig.io if "->" not in t]
@@ -114,9 +114,9 @@ def test_fbg_measure_is_thresh_3db_with_k_1():
 
 def test_fbg_measure_leaves_right_settings_alone():
     rig = Rig()
-    rig.osa.measure_fbg()
+    rig.osa.measure_fbg(REFLECTION)
     rig.io.clear()
-    rig.osa.measure_fbg()
+    rig.osa.measure_fbg(REFLECTION)
     assert [t for t in rig.io if "->" not in t] == ["SWTHR3.00"]
 
 
@@ -124,7 +124,7 @@ def test_fbg_measure_without_a_peak_says_so():
     rig = Rig("Notch filter")                                  # flat top: no 3 dB edges on the screen
     rig.osa.single_sweep()
     with pytest.raises(InstrumentError, match="no result"):
-        rig.osa.measure_fbg()
+        rig.osa.measure_fbg(REFLECTION)
 
 
 @pytest.mark.parametrize("chosen, idn, expected, warned", [

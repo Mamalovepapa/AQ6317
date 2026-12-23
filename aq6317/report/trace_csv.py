@@ -5,11 +5,14 @@ table), then an empty line, then "Wavelength (nm),Level (<unit>)" and one row pe
 written as the analyzer sent them: dBm (dB for trace C after A-B, B-A, NORMALIZE); -210 means no
 data. Reading checks that the number of rows equals "Points" and never pads or cuts (CLAUDE.md
 rule 5, the same rule as for the analyzer's own data).
+
+read_trace() also reads the text files the analyzer itself writes to a floppy (manual p. 7-21).
 """
 
 from __future__ import annotations
 
 import csv
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -20,7 +23,7 @@ DATA_HEADER = "Wavelength (nm)"
 
 
 class TraceFileError(ValueError):
-    """The file is not a trace file of this program, or it is damaged."""
+    """The file is not a trace file of this program or of the analyzer, or it is damaged."""
 
 
 @dataclass
@@ -47,11 +50,68 @@ def write_trace(path: str | Path, data: TraceFile) -> None:
             w.writerow([f"{x:.3f}", f"{y:.3f}"])
 
 
+ANALYZER_FILE = re.compile(rb"(\d\d|LA)TXT\s")              # first line: file type
+RELATIVE_TYPES = ("05", "06", "10")                          # A-B, B-A, NORMALIZE: dB
+
+
+def _read_analyzer_text(raw: bytes) -> TraceFile:
+    """Header (file type, label, waveform type), points, then the measuring conditions."""
+    lines = [line.strip() for line in raw.decode("latin-1").splitlines()]
+    kind = lines[2] if len(lines) > 2 else ""
+    points, i = [], 3
+    while i < len(lines) and lines[i] and not lines[i].startswith('"'):
+        fields = lines[i].split(",")
+        try:
+            wavelength, value = (float(f) for f in fields)
+        except ValueError:
+            raise TraceFileError("a data row is not two numbers") from None
+        points.append((wavelength, value, "E" in fields[1].upper()))
+        i += 1
+    if not points:
+        raise TraceFileError("the file has no data rows")
+    values: dict[str, str] = {}
+    trace, sensitivity = "", ""
+    for line in lines[i:]:
+        m = re.fullmatch(r'"([^"]+)"(?:\s*,\s*"?([^"]*)"?)?', line)
+        if m is None:
+            continue
+        if m.group(2) is not None:
+            values[m.group(1)] = m.group(2).strip()
+        elif "LBL" in values:                                # after the label: the waveform type
+            trace = trace or m.group(1)
+        else:
+            sensitivity = m.group(1)
+    if values.get("WLFREQ") == "1":
+        raise TraceFileError("the file is in THz. Save it on the analyzer with a wavelength axis")
+    try:
+        count = int(values["SMPL"])
+    except (KeyError, ValueError):
+        raise TraceFileError("the number of points is missing") from None
+    if count != len(points):
+        raise TraceFileError(f"the file says {count} points but has {len(points)} rows")
+    wavelength = np.array([p[0] for p in points])
+    level = np.array([p[1] for p in points])
+    relative = kind in RELATIVE_TYPES
+    if points[0][2]:                                         # LIN scale: W, or a ratio
+        level = np.maximum(10 * np.log10(np.maximum(level, 1e-30)) + (0 if relative else 30), -210.0)
+    settings = {"Label": values.get("LBL", ""), "Resolution (nm)": values.get("RESLN", ""),
+                "Average": values.get("AVG", ""), "Sensitivity": sensitivity.replace("HIGH ", "HIGH"),
+                # dB data has 0 dB as its reference; the file's REFL is then the level of trace A
+                "Ref level (dBm)": "0.0" if relative else values.get("REFL", ""),
+                "Scale (dB/D)": values.get("SSCLG" if relative else "LSCL", "")}
+    return TraceFile(trace or "?", wavelength, level, "dB" if relative else "dBm",
+                     {k: v for k, v in settings.items() if v})
+
+
 def read_trace(path: str | Path) -> TraceFile:
+    with open(path, "rb") as f:
+        raw = f.read()
+    if ANALYZER_FILE.match(raw):
+        return _read_analyzer_text(raw)
     with open(path, newline="", encoding="utf-8-sig") as f:
         rows = list(csv.reader(f))
     if not rows or len(rows[0]) < 2 or rows[0][0] != TITLE:
-        raise TraceFileError("not a trace file saved by this program")
+        raise TraceFileError("not a trace file of this program or of the analyzer")
     settings: dict[str, str] = {}
     i = 1
     while i < len(rows) and rows[i]:

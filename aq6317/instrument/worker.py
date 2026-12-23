@@ -40,7 +40,7 @@ class InstrumentWorker(QThread):
     warning = Signal(str)
     error = Signal(str)
     memory_done = Signal(str, str, int)          # "save_trace" / "recall_trace", trace, memory number
-    fbg_measured = Signal(object)                # driver.AnalysisResult of measure_fbg
+    fbg_measured = Signal(object)                # driver.FbgResult of measure_fbg
     instruments_found = Signal(list, str)        # [(board, address), ...] on the GPIB adapters, error text
 
     def __init__(self, parent=None, clock: Callable[[], float] = time.monotonic):

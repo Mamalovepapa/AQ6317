@@ -12,7 +12,7 @@ Holidays skipped: Dec 24, 25, 30, 31, Jan 1. Weekends skipped.
 | 3 Transport, simulator, driver, worker thread | done in demo mode; real GPIB not tested yet | 25% |
 | 4 Wire SWEEP / CENTER / SPAN / LEVEL / SETUP, value-entry pop-up | done in demo mode; BASE LVL and PEAK HOLD MODE greyed (VERIFY) | 15% |
 | 5 Markers, peak search, analysis, trace, display, memory | done in demo mode (all 6 parts); pull request into main still to do | 15% |
-| 6 PC functions: Save CSV / PNG, Load CSV, FBG report, model setting | done in demo mode; reflectivity and loss typed in (formula not known) | 10% |
+| 6 PC functions: Save CSV / PNG, Load CSV, FBG report, model setting | done in demo mode; FBG report changed to O/E Land's answers of 2026-12-22 | 10% |
 | 7 Package (.exe) and test | .exe built on Windows and checked; user guide PDF and release zip made; one manual click-through of the file functions left | 9% |
 About 99% of Phase 1 is done (estimate by planned hours); left: one click-through of the file functions in the .exe. Every Phase 1 soft key works in demo mode.
 Keys still greyed until the real analyzer answers (VERIFY): BASE LVL, PEAK HOLD MODE, SMSR.
@@ -187,6 +187,12 @@ with chapter 9: no wrong code. Fixed (branch `fix/hardware-alignment`):
 Checks: `tests/test_hardware.py`; new items R28 to R32 in TEST_CHECKLIST.
 391 tests pass on WSL and Windows; 60 s of random use through the VISA code with a fake instrument that
 answers late 26 times: every value correct. The .exe and the release zip were rebuilt with these changes.
+
+## FBG report as O/E Land measures (2026-12-23, branch `feat/fbg-transmission`)
+From Maria's answers, a sample report and two trace files of an AQ6317B: transmission setup (loss, reflectivity,
+width, center), markers setup like the old program, product data and requirements, one-page PDF, and Load trace for
+the analyzer's own TXT files (both files load, 501 points each). Checks: `tests/test_fbg_transmission.py`.
+Defaults until answered: OPEN_QUESTIONS 3 and 6 to 8.
 
 ## Phase 2 — Real analyzer (about 5 working days after it arrives)
 Install VISA driver + adapter, find the address with NI MAX / Keysight Connection Expert,

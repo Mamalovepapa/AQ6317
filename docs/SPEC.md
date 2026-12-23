@@ -66,10 +66,12 @@ calibration (SYSTEM WCAL/LCAL/OPALIGN). Can be added later if Brian asks.
 
 ### 3.4 PC-side functions (new)
 - Save trace A/B/C as CSV (wavelength, level); save screen as PNG.
-- Load a saved CSV into the display (view only).
+- Load a saved CSV, or a text file saved by the analyzer itself, into the display (view only).
 - FBG test report tab (from AQ631xOPT V2): center wavelength, FWHM bandwidth,
   reflectivity (%), loss (dB), maker, grating length (mm), fiber length (m),
   date/time; save as TXT (+ PNG of the trace).
+  From the sample report (2026-12-22): transmission / reflection / markers setup, loss and reflectivity
+  measured in transmission, product data, requirements, one-page PDF.
 - Connection (Setting menu, Connect / Disconnect in the menu bar): Demo / GPIB, GPIB address (set on analyzer: SYSTEM > MY ADRS),
   model (auto from *IDN? if answered, else user choice), timeout, Connect / Disconnect.
 - Log panel: every command sent and reply (toggle), errors in red.

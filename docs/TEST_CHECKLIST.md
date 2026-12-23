@@ -20,8 +20,9 @@
 | 15 | MEMORY save/recall | trace restored |
 | 16 | Disabled keys | tooltip "Not in this version" |
 | 17 | Save CSV / PNG / FBG report | open correctly (CSV in Excel, PNG in an image viewer, TXT in Notepad) |
-| 17a | Load CSV, not connected and connected | cyan FILE curve; offline the screen takes the file's range; nothing sent |
+| 17a | Load trace (a CSV, and a TXT file of the analyzer), not connected and connected | cyan FILE curve; offline the screen takes the file's range; nothing sent |
 | 17b | FBG report Measure on the FBG spectrum | center ≈ 1550.000 nm, FWHM ≈ 0.206 nm (0.20 nm widened by RES 0.05) |
+| 17c | FBG report on the FBG transmission spectrum, setup Transmission; Save PDF | center ≈ 1550.00 nm, FWHM ≈ 1.90 nm, loss ≈ 26.5 dB, reflectivity ≈ 99.8 %; one page with the graph |
 | 18 | 30-minute random use | no crash, no errors in log |
 | 19 | `dist\AQ6317\AQ6317.exe` copied to a PC (or folder) without Python | starts in < 5 s in demo mode, no console window; Save CSV / PNG and the FBG report work; Help > About shows the version |
 | 20 | `AQ6317.exe` in GPIB mode on a PC without a VISA driver | a clear message in the log, the program stays open |
@@ -76,3 +77,5 @@ See USER_GUIDE section 3.
 | R30 | On the older AQ6317: connect and read the log | each code it does not know costs about 4 s once and is listed as not supported; note the list |
 | R31 | LOCAL, change RES and a trace mode on the analyzer, then SGL from the PC | the PC shows the new settings after the sweep |
 | R32 | Cause a warning (e.g. RES 0.01, SPAN 1200, SMPL 101, then SGL) | log shows "warning 1" with its text; same as on the analyzer screen |
+| R33 | FBG in transmission: Measure with setup Transmission, then with Markers; compare with a grating that O/E Land has already measured | both agree with the old report; no "uneven" warning on a flat light source |
+| R34 | Setup Markers with a marker missing | a message that names the marker; note whether the analyzer gives no reply or a value |

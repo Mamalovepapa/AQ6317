@@ -72,7 +72,10 @@ def test_repeat_keeps_updating_until_stop(qapp, rig):
     worker.sweep("REPEAT")
     wait_until(qapp, lambda: recorder.count("trace") >= 4)
     worker.sweep("STOP")
-    wait_until(qapp, lambda: transport.simulator._sweep == "STOP" and worker._sweeping is None)
+    idle = threading.Event()
+    worker._submit(idle.set)                                     # runs after the last read of STOP
+    wait_until(qapp, idle.is_set)
+    assert transport.simulator._sweep == "STOP" and worker._sweeping is None
     qapp.processEvents()
     n = recorder.count("trace")
     t0 = time.monotonic()

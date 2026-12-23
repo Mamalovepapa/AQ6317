@@ -42,7 +42,7 @@ import numpy as np
 
 from aq6317.instrument import commands as c
 
-SPECTRA = ("FBG", "DFB laser", "Broadband", "Notch filter", "FP laser")
+SPECTRA = ("FBG", "FBG transmission", "DFB laser", "Broadband", "Notch filter", "FP laser")
 SWEEP_SECONDS = 1.2                  # with AVG1; more averages take longer, up to 10 s
 BUFFER = 512
 NO_DATA = -210.0                     # dBm: no data (after GRAPH CLEAR, outside the sweep); the lowest level
@@ -115,6 +115,9 @@ def spectrum_dbm(kind: str, wl: np.ndarray, resolution: float, floor: float,
 
     if kind == "FBG":
         power = _peak(wl, 1550.00, width(0.20), -20)
+    elif kind == "FBG transmission":                   # lamp light through a strong, 2 nm wide grating
+        dip = np.exp(-np.log(2) * (2 * np.abs(wl - 1550.0) / width(1.9)) ** 12)
+        power = _peak(wl, 1550.0, width(200), -30) * (1 - (1 - 10 ** -2.7) * dip)
     elif kind == "DFB laser":
         power = (_peak(wl, 1550.12, width(0.001), -5)
                  + _peak(wl, 1549.02, width(0.001), -40) + _peak(wl, 1551.22, width(0.001), -40))
@@ -1146,6 +1149,7 @@ class Simulator:
         """AUTO finds the signal, chooses the settings and repeats."""
         center, span, ref = {"FBG": (1550.0, 5.0, -10.0), "DFB laser": (1550.1, 5.0, 0.0),
                              "Broadband": (1550.0, 200.0, -20.0),
+                             "FBG transmission": (1550.0, 10.0, -20.0),
                              "Notch filter": (1550.0, 5.0, -20.0), "FP laser": (1550.0, 12.0, -10.0)}[self.spectrum]
         self._values.update({c.CENTER.code: center, c.SPAN.code: span})
         self._ref_dbm, self._log_scale, self._linear = ref, 10.0, False
