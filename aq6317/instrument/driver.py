@@ -21,8 +21,14 @@ POLL_SECONDS = 0.2
 SWEEP_CHECK_SECONDS = 2.0           # how often SWEEP? backs up the status byte
 MODELS = ("AQ6317B", "AQ6317")      # the user's choice when *IDN? gets no answer (SPEC 3.4)
 NOT_IDENTIFIED = "AQ6317 (not identified)"
-# FBG report: SPEC WD THRESH at 3 dB with K 1.00 gives the full width at half maximum, and its
-# lambda c is the middle of that width (manual p. 8-9). MODE FIT OFF: the width ends on the 3 dB points.
+# FBG report. O/E Land measures in transmission (Maria, 2026-12-22): SPEC WD NOTCH, 3 dB below the
+# top (p. 5-183). In reflection: SPEC WD THRESH at 3 dB with K 1.00 gives the full width at half
+# maximum (p. 8-9); MODE FIT OFF: the width ends on the 3 dB points. In both the center is the middle
+# of the width. MARKERS: the values of the markers, like O/E Land's old program.
+TRANSMISSION, REFLECTION, MARKERS = "transmission", "reflection", "markers"
+FBG_SETUPS = (TRANSMISSION, REFLECTION, MARKERS)
+UNEVEN_DB = 1.0                     # beside the dip: more than this below the highest level = warning
+NO_DATA_DB = -200.0                 # the analyzer sends -210 for "no data"
 FBG_THRESHOLD_DB = 3.0
 FBG_K = 1.0
 
@@ -37,6 +43,14 @@ class AnalysisResult(NamedTuple):
     threshold: float | None          # dB: TH of the width method (envelope: TH1); None for ANALYSIS1
     values: tuple[float, ...]        # in the order of the ANA? reply (GPIB_COMMANDS.md "ANA? replies");
                                      # POWER: power in dBm (converted from W in linear scale)
+
+
+class FbgResult(NamedTuple):
+    center_nm: float
+    fwhm_nm: float
+    loss_db: float | None            # highest level minus the bottom of the dip; None in reflection
+    reflectivity_pct: float | None
+    method: str                      # for the report
 
 
 # Fields of the ANA? reply of each ANALYSIS1 kind (Table 9-4 5/17, 12/17, 13/17).
@@ -108,6 +122,26 @@ def parse_fields(reply: str, count: int, command: str) -> tuple[float, ...]:
 def watts_to_dbm(watts: np.ndarray | float) -> np.ndarray:
     """Zero or negative power (possible in linear scale) becomes -210 dBm, the lowest level."""
     return np.maximum(10 * np.log10(np.maximum(np.asarray(watts, dtype=float), 1e-30) * 1e3), -210.0)
+
+
+def reflectivity_pct(loss_db: float) -> float:
+    """What a grating does not transmit it reflects: R = 1 - 10^(-loss/10)."""
+    return 100.0 * (1.0 - 10 ** (-loss_db / 10))
+
+
+def dip_edges(wl: np.ndarray, level: np.ndarray, line: float) -> tuple[float, float] | None:
+    """Where the trace crosses `line` first, going out from its lowest point to each side."""
+    low = int(np.argmin(level))
+    edges = []
+    for step in (-1, 1):
+        i = low
+        while 0 <= i < len(level) and level[i] < line:
+            i += step
+        if i == low or not 0 <= i < len(level):
+            return None
+        a, b = i - step, i                       # a is below the line, b is not
+        edges.append(float(wl[a] + (line - level[a]) * (wl[b] - wl[a]) / (level[b] - level[a])))
+    return edges[0], edges[1]
 
 
 class AQ6317:
@@ -429,10 +463,87 @@ class AQ6317:
             raise c.RangeError(f"ANALYSIS1 {kind!r} is not one of {', '.join(c.ANALYSIS1)}")
         return self._run(kind, c.ANALYSIS1[kind])
 
-    def measure_fbg(self) -> AnalysisResult:
-        """FBG report (SPEC 3.4): SPEC WD THRESH at 3.00 dB, K 1.00, MODE FIT OFF on the active
-        trace. values = (center nm, FWHM nm, modes). The analyzer keeps these settings, as if they
-        were set on its keys; K and MODE FIT are changed only if they differ."""
+    def measure_fbg(self, setup: str) -> FbgResult:
+        """FBG report (SPEC 3.4) on the active trace. The analyzer keeps the settings, as if they were
+        set on its keys; they are changed only if they differ."""
+        if setup == TRANSMISSION:
+            return self._fbg_transmission()
+        if setup == MARKERS:
+            return self._fbg_markers()
+        if setup != REFLECTION:
+            raise ValueError(f"unknown FBG setup {setup!r}")
+        try:
+            r = self._fbg_peak()
+        except InstrumentError as e:
+            raise InstrumentError(f"{e}. The reflection setup needs a peak on the active trace") from None
+        return FbgResult(r.values[0], r.values[1], None, None,
+                         f"reflection, SPEC WD THRESH {r.threshold:.2f} dB, K {FBG_K:.2f}")
+
+    def _fbg_transmission(self) -> FbgResult:
+        if abs(self._number(c.NOTCH_TH.query) - FBG_THRESHOLD_DB) > 0.5 * 10 ** -c.NOTCH_TH.decimals:
+            self.set_number(c.NOTCH_TH, FBG_THRESHOLD_DB)
+        if int(self._number(c.NOTCH_SIDE.query)):
+            self.set_toggle(c.NOTCH_SIDE, "PEAK")
+        try:
+            r = self.measure_width("NOTCH")
+        except InstrumentError as e:
+            raise InstrumentError(f"{e}. The transmission setup needs a dip on the active trace") from None
+        center, width = r.values
+        trace = self.read_trace(c.TRACES[int(self._number(c.ACTIVE_TRACE.query))])
+        valid = trace.level > NO_DATA_DB
+        inside = np.abs(trace.wavelength - center) <= width / 2
+        top = float(trace.level[valid].max()) if np.any(valid) else 0.0
+        own = dip_edges(trace.wavelength, trace.level, top - FBG_THRESHOLD_DB)
+        if own is None or not np.any(valid & inside):   # a peak: the analyzer may still give a number
+            raise InstrumentError("The trace is not a dip with both 3 dB points on the screen. The transmission "
+                                  "setup needs a dip. If a side is more than 3 dB lower, use the Markers setup")
+        loss = top - float(trace.level[valid & inside].min())
+        if np.any(inside & ~valid):
+            self._warn("The bottom of the dip is below what the analyzer can measure: the loss is at least "
+                       f"{loss:.2f} dB. A higher sensitivity can help")
+        self._check_shoulders(trace, center, width, top, own)
+        return FbgResult(center, width, loss, reflectivity_pct(loss),
+                         f"transmission, SPEC WD NOTCH {r.threshold:.2f} dB")
+
+    def _check_shoulders(self, trace: Trace, center: float, width: float, top: float,
+                         own: tuple[float, float]) -> None:
+        """The analyzer takes the outermost points 3 dB below the higher side (p. 5-183). When the light
+        source is not flat, those can lie on the slope beside the dip and the width comes out too wide."""
+        wl, level = trace.wavelength, trace.level
+        step = float(wl[-1] - wl[0]) / max(1, len(wl) - 1)
+        left, right = center - width / 2, center + width / 2
+        beside = [level[(wl >= left - width) & (wl <= left)], level[(wl >= right) & (wl <= right + width)]]
+        lower = max((top - float(side.max()) for side in beside if len(side)), default=0.0)
+        if lower > UNEVEN_DB or abs((own[1] - own[0]) - width) > max(3 * step, 0.05 * width):
+            self._warn(f"The trace is uneven beside the dip (up to {lower:.1f} dB): the width {width:.3f} nm may be "
+                       "wrong. Check it on the screen, or place markers and use the Markers setup")
+
+    def _fbg_markers(self) -> FbgResult:
+        """Marker 1 at the bottom of the dip, marker 2 on the highest transmission, line markers L1 and
+        L2 on the 3 dB points. They may also have been set on the analyzer itself."""
+        self._marker_unit_nm()
+        bottom, top = (self._asked_marker(c.fixed_marker_query(n), f"fixed marker {n}", parse_marker)[1]
+                       for n in (1, 2))
+        left, right = (self._asked_marker(d.query, f"line marker {n} (L{n})", parse_number)
+                       for n, d in ((1, c.LINE_MARKER_1), (2, c.LINE_MARKER_2)))
+        left, right = sorted((left, right))
+        if left <= 0 or right <= left:
+            raise InstrumentError("Set line markers 1 and 2 on the two 3 dB points")
+        if top <= bottom:
+            raise InstrumentError("Marker 1 must be at the bottom of the dip and marker 2 on the highest level")
+        loss = top - bottom
+        return FbgResult((left + right) / 2, right - left, loss, reflectivity_pct(loss),
+                         "transmission, markers 1, 2 and L1, L2")
+
+    def _asked_marker(self, query: str, name: str, parse: Callable[[str, str], Any]) -> Any:
+        try:
+            return parse(self._query(query, min(OPTIONAL_TIMEOUT_MS, self._timeout_ms)), query)
+        except TransportTimeout:
+            self._after_no_reply()
+            raise InstrumentError(f"Set {name} first: marker 1 at the bottom of the dip, marker 2 on the "
+                                  "highest level, L1 and L2 on the 3 dB points") from None
+
+    def _fbg_peak(self) -> AnalysisResult:
         if abs(self._number(c.THRESHOLD_K.query) - FBG_K) > 0.5 * 10 ** -c.THRESHOLD_K.decimals:
             self.set_number(c.THRESHOLD_K, FBG_K)
         if int(self._number(c.MODE_FIT.query)):

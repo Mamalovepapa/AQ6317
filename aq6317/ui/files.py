@@ -14,6 +14,8 @@ from PySide6.QtWidgets import QFileDialog, QWidget
 
 CSV_FILTER = "CSV files (*.csv)"
 PNG_FILTER = "PNG images (*.png)"
+TRACE_FILTER = "Trace files (*.csv *.txt)"          # .txt: saved by the analyzer itself
+PDF_FILTER = "PDF files (*.pdf)"
 TXT_FILTER = "Text files (*.txt)"
 
 

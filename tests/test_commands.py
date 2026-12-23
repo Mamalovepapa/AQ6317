@@ -68,6 +68,7 @@ def test_no_command_strings_outside_commands_py():
     """Distinctive codes must not be typed anywhere else in the program."""
     pattern = re.compile(r"""["'](CTRWL|SPAN\d|REFL|LSCL|RESLN|SMPL[\d?]|LDAT|WDAT|SGL["']|RPT["']|STP["']|SRQ|HD0|\*IDN|SWEEP\?)""")
     allowed = {("display.py", "RPT"), ("display.py", "SGL"), ("display.py", "STP")}     # button captions
+    allowed |= {("trace_csv.py", name) for name in ("REFL", "LSCL", "RESLN")}    # labels in the analyzer's TXT files
     for f in (ROOT / "aq6317").rglob("*.py"):
         if f.name == "commands.py":
             continue

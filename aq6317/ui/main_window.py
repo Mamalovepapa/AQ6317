@@ -23,11 +23,12 @@ from PySide6.QtWidgets import (
 from aq6317 import __version__
 from aq6317.instrument import commands as c
 from aq6317.instrument.commands import SWEEP_CODES
-from aq6317.instrument.driver import FBG_K, MODELS
+from aq6317.instrument.driver import FBG_SETUPS, MODELS, REFLECTION, TRANSMISSION
 from aq6317.instrument.simulator import SPECTRA
 from aq6317.instrument.transport import create_transport
 from aq6317.instrument.worker import InstrumentWorker
 from aq6317.model.state import TRACES, InstrumentState
+from aq6317.report.fbg_pdf import write_pdf
 from aq6317.report.trace_csv import TraceFile, TraceFileError, read_trace, write_trace
 from aq6317.ui.connection_dialog import MAX_BOARD, ConnectionDialog, ConnectionSettings
 from aq6317.ui.display import SpectrumDisplay
@@ -76,6 +77,7 @@ class MainWindow(QMainWindow):
         self._last_memory = ""
         self.model_name = ""             # from the last connection (*IDN? or the setting)
         self._fbg_trace = ""
+        self._demo_setup = False            # the demo spectrum chose the FBG setup, not the user
         self._settings = settings
         self._panel_extra = 0            # width added to the window for the front panel
         self.connection = self._load_connection(demo)
@@ -171,7 +173,7 @@ class MainWindow(QMainWindow):
         file_menu.setToolTipsVisible(True)
         add(file_menu, "Save CSV...", self.save_csv)
         add(file_menu, "Save PNG...", self.save_png)
-        add(file_menu, "Load CSV...", self.load_csv)
+        add(file_menu, "Load trace...", self.load_csv)
         clear = add(file_menu, "Clear loaded CSV", self.clear_loaded_csv)
         clear.setEnabled(False)
         clear.setToolTip("")
@@ -226,6 +228,11 @@ class MainWindow(QMainWindow):
         r = self.report_tab
         r.measure_button.clicked.connect(self.measure_fbg)
         r.save_txt_button.clicked.connect(self.save_report_txt)
+        r.save_pdf_button.clicked.connect(self.save_report_pdf)
+        if self._settings is not None:
+            saved = self._settings.value("report/setup", TRANSMISSION)
+            r.set_setup(saved if saved in FBG_SETUPS else TRANSMISSION)
+            r.company.setText(self._settings.value("report/company", r.company.text()))
         r.save_png_button.clicked.connect(self.save_report_png)
 
         # Methods, not lambdas: Qt then runs them in the UI thread (see worker.py).
@@ -292,6 +299,9 @@ class MainWindow(QMainWindow):
         if self._settings is not None:
             self.panel_dock.hide()             # gives back the width added for the panel
             self._settings.setValue("window/geometry", self.saveGeometry())
+            if not self.connection.demo or not self._demo_setup:       # demo picks its own setup
+                self._settings.setValue("report/setup", self.report_tab.setup())
+            self._settings.setValue("report/company", self.report_tab.company.text().strip())
         super().closeEvent(event)
 
     # ---------------------------------------------------------------- private
@@ -509,8 +519,9 @@ class MainWindow(QMainWindow):
         self.log(f"Screen saved: {path}")
 
     def load_csv(self) -> None:
-        """File > Load CSV: show a saved trace on the screen (view only: nothing goes to the analyzer)."""
-        path = files.ask_open_path(self, "Load CSV (view only)", self._folder(), files.CSV_FILTER)
+        """File > Load trace: show a saved CSV, or a text file of the analyzer itself, on the screen
+        (view only: nothing goes to the analyzer)."""
+        path = files.ask_open_path(self, "Load a trace (view only)", self._folder(), files.TRACE_FILTER)
         if path is None:
             return
         try:
@@ -557,14 +568,35 @@ class MainWindow(QMainWindow):
     def measure_fbg(self) -> None:
         if self._check_connected():
             self._fbg_trace = self.state.options["active_trace"]
-            self.worker.call("measure_fbg")
+            self.log("Measuring the grating ...")           # an old error must not stay in the status bar
+            self.worker.call("measure_fbg", self.report_tab.setup())
 
     @Slot(object)
     def _on_fbg_measured(self, result) -> None:
-        center, width = result.values[0], result.values[1]
-        method = f"SPEC WD THRESH {result.threshold:.2f} dB, K {FBG_K:.2f}"
-        self.report_tab.show_measured(center, width, self._fbg_trace, method)
-        self.log(f"FBG: center {center:.3f} nm, FWHM {width:.3f} nm (trace {self._fbg_trace}, {method})")
+        self.report_tab.show_measured(result.center_nm, result.fwhm_nm, self._fbg_trace, result.method,
+                                      result.loss_db, result.reflectivity_pct)
+        loss = "" if result.loss_db is None else (f", loss {result.loss_db:.2f} dB, reflectivity "
+                                                  f"{result.reflectivity_pct:.2f} %")
+        self._append_log(f"FBG: center {result.center_nm:.3f} nm, FWHM {result.fwhm_nm:.3f} nm{loss} "
+                         f"(trace {self._fbg_trace}, {result.method})")
+
+    def save_report_pdf(self) -> None:
+        """The report page: product data, requirements, values and the measured trace."""
+        report = self.report_tab.report(self.model_name, self.state.label)
+        path = files.ask_save_path(self, "Save the FBG report as PDF", self._folder(),
+                                   files.file_name("FBG", "pdf"), files.PDF_FILTER)
+        if path is None:
+            return
+        trace = self.report_tab.measured_trace or self.state.options["active_trace"]
+        wl, level = self.trace_book.data(trace) or (None, None)
+        unit = "dB" if trace == "C" and self.state.c_relative else "dBm"
+        try:
+            write_pdf(path, report, wl, level, unit)
+        except OSError as e:
+            self.log(f"Could not save {path.name}: {e.strerror or e}", error=True)
+            return
+        self._remember_folder(path)
+        self.log(f"FBG report saved: {path}")
 
     def save_report_txt(self) -> None:
         report = self.report_tab.report(self.model_name, self.state.label)
@@ -606,6 +638,11 @@ class MainWindow(QMainWindow):
     def _on_connected(self, model: str) -> None:
         self.model_name = model
         self.set_connected(True)
+        setup = {"FBG": REFLECTION, "FBG transmission": TRANSMISSION, "Notch filter": TRANSMISSION}.get(
+            self.connection.spectrum) if self.connection.demo else None
+        self._demo_setup = setup is not None
+        if setup is not None:
+            self.report_tab.set_setup(setup)
         self.log(f"Connected: {model}{' (simulator)' if self.connection.demo else ''}")
 
     @Slot()

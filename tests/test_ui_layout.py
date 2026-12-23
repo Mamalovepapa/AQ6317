@@ -99,7 +99,7 @@ def test_menu_bar(window):
         "File", "Connect", "Disconnect", "Setting", "View", "Help"]
     file_menu = window.menuBar().actions()[0].menu()
     assert [a.text() for a in file_menu.actions() if a.text()] == [
-        "Save CSV...", "Save PNG...", "Load CSV...", "Clear loaded CSV", "FBG Report", "Exit"]
+        "Save CSV...", "Save PNG...", "Load trace...", "Clear loaded CSV", "FBG Report", "Exit"]
 
 
 def test_only_what_cannot_be_used_now_is_greyed(window):
