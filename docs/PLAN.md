@@ -194,6 +194,13 @@ width, center), markers setup like the old program, product data and requirement
 the analyzer's own TXT files (both files load, 501 points each). Checks: `tests/test_fbg_transmission.py`.
 Defaults until answered: OPEN_QUESTIONS 3 and 6 to 8.
 
+## Client requests after the demo (2026-12-25, branch `feat/click-and-drag`)
+Maria tested the demo and asked for two things; both use the existing commands and dialogs:
+- Click a white value box to change it (`key_actions.VALUE_BOXES`: each box = one soft key).
+- Drag line markers with the mouse; one command, sent when the button is released.
+O/E Land's PC has NI-VISA 4.2, which has no 64-bit support (it came with 4.4), so Connect found no
+driver. The message and the user guide now say which driver is needed. Version 0.2.0.
+
 ## Phase 2 — Real analyzer (about 5 working days after it arrives)
 Install VISA driver + adapter, find the address with NI MAX / Keysight Connection Expert,
 run TEST_CHECKLIST "Real instrument" section, fix differences, release final version.

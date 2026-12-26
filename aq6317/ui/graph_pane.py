@@ -9,10 +9,11 @@ from __future__ import annotations
 
 import numpy as np
 import pyqtgraph as pg
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QWidget
 
 from aq6317.model.state import HORIZONTAL_DIVISIONS, LIN_DIVISIONS, TRACES, InstrumentState, LevelAxis
+from aq6317.ui.widgets import ValueBox
 
 SCREEN_BG = "#000000"
 GRID = "#5A5A5A"
@@ -74,6 +75,8 @@ def noise_masked(level: np.ndarray, mask_dbm: float | None, mask_line: str) -> n
 class GraphPane(QWidget):
     """Left column: level labels. Middle: settings bar, plot, wavelength line. Right: sub-scale."""
 
+    box_clicked = Signal(str)            # a white value box: a name in key_actions.VALUE_BOXES
+
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
         self.held = False
@@ -90,6 +93,7 @@ class GraphPane(QWidget):
         g.setHorizontalSpacing(4)
         g.setVerticalSpacing(3)
 
+        self.boxes: dict[str, ValueBox] = {}
         self.setting_labels: dict[str, QLabel] = {}
         self.setting_units: dict[str, QLabel] = {}
         bar = QHBoxLayout()
@@ -123,7 +127,7 @@ class GraphPane(QWidget):
         self.level_labels = [screen_label("", "", RIGHT) for _ in range(LIN_DIVISIONS // 2 + 1)]
         for lbl in self.level_labels:
             lbl.setParent(self.level_axis)
-        self.lbl_ref = screen_label("", "valueBox", CENTER)
+        self.lbl_ref = self._box("REF")
         self.lbl_ref.setParent(self.level_axis)
         self.lbl_unit = screen_label("dBm", "", RIGHT)
         self.lbl_unit.setParent(self.level_axis)
@@ -159,7 +163,7 @@ class GraphPane(QWidget):
         for i, (name, unit) in enumerate((("start", "nm"), ("center", "nm"), ("div", "nm/D"), ("stop", "nm"))):
             if i:
                 axis.addStretch(2)
-            value = screen_label("", "valueBox", CENTER)
+            value = self._box(name)
             axis.addWidget(value, 4)
             u = screen_label(unit)
             u.setMinimumWidth(0)
@@ -169,12 +173,24 @@ class GraphPane(QWidget):
         g.setRowStretch(1, 1)
         g.setColumnStretch(1, 1)
 
+    def _box(self, name: str) -> ValueBox:
+        box = self.boxes[name] = ValueBox()
+        box.clicked.connect(lambda: self.box_clicked.emit(name))
+        return box
+
+    def set_held(self, held: bool) -> None:
+        """A held pane shows old settings, so its boxes cannot be clicked."""
+        if held != self.held:
+            self.held = held
+            for box in self.boxes.values():
+                box.set_clickable(not held)
+
     def _setting(self, row: QHBoxLayout, name: str, caption: str, unit: str, stretch: int) -> None:
         if caption:
             lbl = screen_label(caption)
             lbl.setMinimumWidth(0)
             row.addWidget(lbl)
-        value = screen_label("", "valueBox", CENTER)
+        value = self._box(name)
         row.addWidget(value, stretch)
         if unit:
             lbl = screen_label(unit)

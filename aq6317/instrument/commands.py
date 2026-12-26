@@ -259,6 +259,7 @@ LINE_MARKER_2 = Number("L2MK", 0, 2350, 3, "nm", label="Line marker 2")
 LINE_MARKER_3 = Number("L3DBM", -150, 40, 2, "dBm", label="Line marker 3", has_query=False)
 LINE_MARKER_4 = Number("L4DBM", -150, 40, 2, "dBm", label="Line marker 4", has_query=False)
 LINE_LEVEL_QUERIES = {3: "L3MK?", 4: "L4MK?"}
+LINE_MARKERS = {1: LINE_MARKER_1, 2: LINE_MARKER_2, 3: LINE_MARKER_3, 4: LINE_MARKER_4}
 LINE_MARKERS_TO_SPAN, CLEAR_LINE_MARKERS = "SP=LM", "LMKCL"
 SEARCH_BETWEEN_MARKERS = Toggle("SRLMK")
 MULTI_MARKER = Toggle("MLTMKR")

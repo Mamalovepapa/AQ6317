@@ -39,6 +39,8 @@ class SpectrumDisplay(QFrame):
 
     menu_requested = Signal(QPoint)      # right-click, global position
     sweep_pressed = Signal(str)          # REPEAT / SINGLE / STOP
+    box_clicked = Signal(str)            # a white value box (key_actions.VALUE_BOXES)
+    line_marker_dropped = Signal(int, float)   # dragged with the mouse: number 1-4, nm or dBm
 
     def __init__(self, state: InstrumentState, parent: QWidget | None = None):
         super().__init__(parent)
@@ -142,6 +144,8 @@ class SpectrumDisplay(QFrame):
         v.setSpacing(6)
         self.upper, self.lower = GraphPane(), GraphPane()
         self.lower.hide()
+        for pane in (self.upper, self.lower):
+            pane.box_clicked.connect(self.box_clicked)
         v.addWidget(self.upper, 1)
         v.addWidget(self.lower, 1)
         p = self.upper                        # names kept from before split display existed
@@ -155,13 +159,17 @@ class SpectrumDisplay(QFrame):
         self.fixed_markers = pg.ScatterPlotItem(
             size=9, symbol="t", pen=pg.mkPen(MARKER_COLOUR), brush=pg.mkBrush(MARKER_COLOUR))
         self.fixed_marker_names: list[pg.TextItem] = []
+        grab = pg.mkPen(MARKER_COLOUR, width=2)        # under the mouse: it can be dragged
         dash = pg.mkPen(LINE_MARKER_COLOUR, style=Qt.PenStyle.DashLine)
         self.line_markers = {
-            n: pg.InfiniteLine(angle=a, pen=dash, movable=False, label="", labelOpts={
+            n: pg.InfiniteLine(angle=a, pen=dash, hoverPen=grab, movable=True, label="", labelOpts={
                 "position": pos, "color": LINE_MARKER_COLOUR, "fill": (0, 0, 0, 200)})
             for n, a, pos in (("L1", 90, 0.95), ("L2", 90, 0.87), ("L3", 0, 0.85), ("L4", 0, 0.85))}
-        for line in self.line_markers.values():
+        for n, line in self.line_markers.items():
             line.hide()
+            line.setCursor(Qt.CursorShape.SplitVCursor if n in ("L3", "L4") else Qt.CursorShape.SplitHCursor)
+            line.sigDragged.connect(lambda _line, n=n: self._on_line_dragged(n))
+            line.sigPositionChangeFinished.connect(lambda _line, n=n: self._on_line_dropped(n))
         dots = pg.mkPen(WIDTH_MARKER_COLOUR, style=Qt.PenStyle.DotLine, width=1.3)
         self.width_markers = [pg.InfiniteLine(angle=90, pen=dots, movable=False) for _ in range(2)]
         for line in self.width_markers:
@@ -219,7 +227,7 @@ class SpectrumDisplay(QFrame):
                            (self.lower, split and options["lower_hold"] == "ON")):
             if pane.held and not held:
                 released.append(pane)
-            pane.held = held
+            pane.set_held(held)
         self.upper.apply(state, up)
         self.lower.apply(state, set(TRACES) - up)
         for pane in released:                # the waveforms change to the newest data (p. 5-89)
@@ -269,7 +277,7 @@ class SpectrumDisplay(QFrame):
     def clear_traces(self) -> None:
         self._raw.clear()
         for pane in (self.upper, self.lower):
-            pane.held = False
+            pane.set_held(False)
             pane.clear()
 
     def _show_markers(self, state: InstrumentState) -> None:
@@ -325,13 +333,26 @@ class SpectrumDisplay(QFrame):
             if n not in lines:
                 continue
             level = n in ("L3", "L4")
+            movable = not level or self._level_lines_movable()
+            if line.movable != movable:
+                line.setMovable(movable)
+            if line.moving:                  # the mouse holds it: new data must not pull it away
+                continue
             line.setValue(float(pane.y(lines[n])) if level else lines[n])
-            label = f"{n} {lines[n]:.2f}dBm" if level else f"{n} {lines[n]:.3f}nm"
-            other = {"L2": "L1", "L4": "L3"}.get(n)
-            if other in lines:
-                diff = lines[n] - lines[other]
-                label += f"  {n}-{other} {diff:.2f}dB" if level else f"  {n}-{other} {diff:.3f}nm"
-            line.label.setFormat(label)
+            self._label_line(n, lines[n])
+
+    def _label_line(self, n: str, value: float) -> None:
+        level = n in ("L3", "L4")
+        label = f"{n} {value:.2f}dBm" if level else f"{n} {value:.3f}nm"
+        other = {"L2": "L1", "L4": "L3"}.get(n)
+        if other in self._state.line_markers:
+            diff = value - self._state.line_markers[other]
+            label += f"  {n}-{other} {diff:.2f}dB" if level else f"  {n}-{other} {diff:.3f}nm"
+        self.line_markers[n].label.setFormat(label)
+
+    def _level_lines_movable(self) -> bool:
+        """Line markers 3 and 4 can be set in LOG scale only, as with the keys."""
+        return not self._state.is_linear and self._axis.unit_w is None
 
     def _show_marker_rows(self, state: InstrumentState, rows, moving) -> None:
         self.marker_names[0].setText("▽  :")
@@ -398,6 +419,26 @@ class SpectrumDisplay(QFrame):
         for short, n, _tip in SWEEP_BUTTONS:
             self.sweep_buttons[short].setChecked(self._state.sweep_state == n)
         self.sweep_pressed.emit(name)
+
+    def _on_line_dragged(self, n: str) -> None:
+        """While the button is down: the line and its label follow the mouse, inside the graph and
+        the range of the command. Nothing is sent."""
+        line = self.line_markers[n]
+        command = c.LINE_MARKERS[int(n[1])]
+        low, high = self._axis.bottom, self._axis.top
+        if n in ("L1", "L2"):
+            low, high = self.marker_pane.item.vb.viewRange()[0]
+        value = min(high, command.high, max(low, command.low, line.value()))
+        line.setValue(round(value, command.decimals))
+        self._label_line(n, line.value())
+
+    def _on_line_dropped(self, n: str) -> None:
+        """Button released: one value goes out. The analyzer's answer then sets the line."""
+        before, value = self._state.line_markers.get(n), self.line_markers[n].value()
+        if before is None or abs(value - before) < 10 ** -c.LINE_MARKERS[int(n[1])].decimals / 2:
+            self.apply_state(self._state)
+        else:
+            self.line_marker_dropped.emit(int(n[1]), value)
 
     def _on_mouse_moved(self, evt, pane: GraphPane) -> None:
         pos = evt[0]

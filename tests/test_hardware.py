@@ -349,3 +349,30 @@ def test_a_sweep_picks_up_what_was_changed_on_the_front_panel(qapp, slow, kind):
     if kind == "REPEAT":
         wait_until(qapp, lambda: t.reads.count("LDATB") >= 3)      # it is live again
         assert t.reads.count("LDATA") <= 1
+
+
+# ------------------------------------------------------- old 32-bit VISA driver
+@pytest.mark.parametrize("old_driver, words", [(True, "32-bit"), (False, "No 64-bit VISA driver found")])
+def test_no_usable_visa_driver_says_what_to_install(monkeypatch, tmp_path, old_driver, words):
+    """O/E Land's PC has NI-VISA 4.2 (32-bit): NI MAX lists it, but a 64-bit program cannot use it."""
+    import pyvisa
+    monkeypatch.setenv("SystemRoot", str(tmp_path))
+    if old_driver:
+        (tmp_path / "SysWOW64").mkdir()
+        (tmp_path / "SysWOW64" / "visa32.dll").write_bytes(b"")
+
+    def missing():
+        raise ValueError("Could not locate a VISA implementation")
+    monkeypatch.setattr(pyvisa, "ResourceManager", missing)
+    with pytest.raises(TransportError) as e:
+        VisaTransport().find()
+    text = str(e.value)
+    assert words in text and "64-bit" in text and "NI-488.2" in text and "restart" in text
+
+
+def test_board_hint_tells_gpib0_from_the_port_name(qapp):
+    dialog = ConnectionDialog(ConnectionSettings(demo=False))
+    assert "GPIB0" in dialog.board.toolTip() and "GP-IB 1" in dialog.board.toolTip()
+    dialog.show_found([], "")
+    assert "GPIB0" in dialog.found.text()
+    dialog.close()

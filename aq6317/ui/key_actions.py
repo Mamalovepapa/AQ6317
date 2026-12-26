@@ -295,6 +295,14 @@ ACTIONS: dict[tuple[str, str], Action] = {
 }
 
 
+# The white value boxes on the screen (ui/graph_pane.py): a click does the same as this soft key.
+# nm/D is the span divided by 10, so its box opens SPAN.
+VALUE_BOXES = {"REF": ("LEVEL", "REF LEVEL"), "dB/D": ("LEVEL", "LOG SCALE"), "RES": ("SETUP", "RESOLN"),
+               "SENS": ("SETUP", "SENS"), "AVG": ("SETUP", "AVERAGE\nTIMES"),
+               "SMPL": ("SETUP", "SAMPLING\nPT"), "start": ("CENTER", "START WL"),
+               "center": ("CENTER", "CENTER"), "stop": ("CENTER", "STOP WL"), "div": ("SPAN", "SPAN")}
+
+
 def action_for(menu: str, label: str) -> Action | None:
     return ACTIONS.get((menu, label))
 

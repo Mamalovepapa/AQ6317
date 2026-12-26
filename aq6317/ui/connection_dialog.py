@@ -17,7 +17,8 @@ from aq6317.instrument.simulator import SPECTRA
 AUTO_MODEL = "Auto (*IDN?)"
 MAX_BOARD = 9
 NOTHING_FOUND = ("Nothing found. Check: analyzer switched on, cable on its GP-IB 1 port "
-                 "(not GP-IB 2), adapter plugged into the PC.")
+                 "(not GP-IB 2), adapter plugged into the PC. The board is "
+                 "usually GPIB0, as NI MAX shows it.")
 
 
 @dataclass(frozen=True)
@@ -54,7 +55,8 @@ class ConnectionDialog(QDialog):
         self.board.setRange(0, MAX_BOARD)
         self.board.setPrefix("GPIB")
         self.board.setValue(current.board)
-        self.board.setToolTip("Number of the GPIB adapter in this PC. Usually GPIB0")
+        self.board.setToolTip("Number of the GPIB adapter in this PC, as NI MAX shows it. Usually GPIB0.\n"
+                              "GP-IB 1 on the back of the analyzer is only the name of its port")
         self.find_button = QPushButton("Find")
         self.find_button.setAutoDefault(False)
         self.find_button.setToolTip("Look for instruments on the GPIB adapters of this PC")

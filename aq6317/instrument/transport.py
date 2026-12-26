@@ -8,7 +8,9 @@ Switching Demo / GPIB only changes which one create_transport() returns.
 
 from __future__ import annotations
 
+import os
 import re
+from pathlib import Path
 from typing import Protocol
 
 from aq6317.instrument.commands import MAX_WRITE
@@ -41,6 +43,17 @@ def _check_length(cmd: str) -> None:
         raise ValueError(f"write of {len(cmd)} bytes; the limit is {MAX_WRITE}")
 
 
+def _driver_help(error: Exception) -> str:
+    """This 64-bit program cannot load a 32-bit VISA driver, although NI MAX lists it (NI-VISA
+    works with 64-bit programs from version 4.4)."""
+    windows = Path(os.environ.get("SystemRoot", r"C:\Windows"))
+    only_32 = (windows / "SysWOW64" / "visa32.dll").is_file() and not (windows / "System32" / "visa64.dll").is_file()
+    what = ("The VISA driver on this PC works with 32-bit programs only (NI-VISA before 4.4 is like that)."
+            if only_32 else "No 64-bit VISA driver found.")
+    return (f"{what} Install the newest 64-bit driver and restart the PC: NI-488.2 with NI-VISA (NI "
+            f"adapter) or Keysight IO Libraries (Keysight adapter). ({error})")
+
+
 class VisaTransport:
     """GPIB through the installed VISA driver (NI-VISA or Keysight IO Libraries).
 
@@ -59,9 +72,7 @@ class VisaTransport:
                 import pyvisa
                 self._rm = pyvisa.ResourceManager()
             except (ImportError, ValueError, OSError) as e:
-                raise TransportError(
-                    "No VISA driver found. Install NI-488.2 with NI-VISA (NI adapter) or "
-                    f"Keysight IO Libraries (Keysight adapter). ({e})") from e
+                raise TransportError(_driver_help(e)) from e
         return self._rm
 
     def open(self, address: int, timeout_ms: int) -> None:

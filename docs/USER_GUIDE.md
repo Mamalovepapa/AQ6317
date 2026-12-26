@@ -31,15 +31,18 @@ Setting > Connection settings > Demo spectrum, then Connect.
   on the analyzer, not in this program. Do them after shipping and before a report that counts.
 
 ### Connect
-1. Install a VISA driver for your GPIB-USB adapter: NI-VISA with NI-488.2 for a National Instruments
-   adapter, or Keysight IO Libraries Suite for a Keysight adapter.
+1. Install the newest **64-bit** VISA driver for your GPIB-USB adapter: NI-488.2 with NI-VISA for a
+   National Instruments adapter, or Keysight IO Libraries Suite for a Keysight adapter. Then restart
+   the PC. NI-VISA older than 4.4 does not work: NI MAX lists it, but it serves 32-bit programs only.
+   If the PC also runs old LabVIEW or GPIB programs, check first that they work with the new driver.
 2. Connect the adapter and the GPIB cable. Check that the adapter's own tool finds the analyzer
    (NI MAX or Keysight Connection Expert).
 3. On the analyzer, look up its address: SYSTEM > MY ADRS (0 to 30).
 4. In the program: Setting > Connection settings. Choose Mode GPIB and press Find: the
    program looks on all GPIB adapters of the PC and fills in the board and address. If several
    instruments are found, check the address against step 3. You can also enter both by hand; the board
-   is GPIB0 unless the PC has more than one adapter. Keep Model on "Auto (*IDN?)". Use a timeout of at least 10 s. Then press Connect in the menu bar.
+   is GPIB0 unless the PC has more than one adapter ("GP-IB 1" on the analyzer is only the name of its
+   port, not the board). Keep Model on "Auto (*IDN?)". Use a timeout of at least 10 s. Then press Connect in the menu bar.
 5. While connected, the analyzer's own keys are locked (REMOTE), except its LOCAL key. LOCAL (on the
    analyzer or in the program) gives them back; any command from the PC takes control again.
    Disconnect also gives them back.
@@ -54,6 +57,11 @@ Some older units do not answer the identity query (`*IDN?`). The log then says "
 - RPT, SGL and STP under the screen start a repeated sweep, start a single sweep, and stop.
 - A key that needs a value opens a small window. Values outside the analyzer's range are refused
   there, before anything is sent.
+- Click a white box on the screen to change its value: reference level, dB/D, RES, SENS, AVG, SMPL,
+  start, center, nm/D (opens Span) and stop. In LIN scale the dB/D box does not open.
+- Line markers can be dragged with the mouse. Set one first (MARKER > MORE > LINE MARKER 1 to 4), then
+  drag its dashed line. The value goes to the analyzer when you release the button. Line markers 3 and
+  4 can be moved in LOG scale only.
 - View > Show front panel shows the analyzer's front-panel keys. Its keypad and knob do not set
   values in this version: press a soft key (for example CENTER) and type the value in the small
   window. View > Show log shows every command and reply; errors are in red.
@@ -87,6 +95,7 @@ Files go to `Documents\AQ6317` the first time; after that, to the last folder us
 | Message | What to do |
 |---|---|
 | Timeout, no answer | Check the GPIB address on the analyzer (SYSTEM > MY ADRS), that the cable is on the GP-IB 1 port, and that the VISA driver sees the adapter. Then Connect again. |
+| "The VISA driver on this PC works with 32-bit programs only" or "No 64-bit VISA driver found" | Install the newest 64-bit driver (section 3, step 1) and restart the PC. |
 | "This address is not an AQ6317" | Another instrument has that address. Check the address. |
 | "The analyzer shows warning ..." | The text after the number says what it means. HARDWARE FAULT (200 to 204) means that the analyzer itself has a problem: stop measuring. At 200 (fan stopped) switch it off. |
 | A message in red | Read the log (View > Show log). Errors never close the program. |

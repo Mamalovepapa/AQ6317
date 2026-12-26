@@ -383,7 +383,7 @@ class AQ6317:
 
     def set_line_marker(self, number: int, value: float) -> None:
         """1, 2: wavelength in nm. 3, 4: level in dBm, LOG scale only."""
-        command = {1: c.LINE_MARKER_1, 2: c.LINE_MARKER_2, 3: c.LINE_MARKER_3, 4: c.LINE_MARKER_4}[number]
+        command = c.LINE_MARKERS[number]
         text = command.set(value)
         if number >= 3 and self._number(c.LOG_SCALE.query) == 0:
             raise InstrumentError(f"{command.label} can be set in LOG scale only")

@@ -222,6 +222,8 @@ class MainWindow(QMainWindow):
         for source in (self.front_panel.sweep_key_pressed, self.display.sweep_pressed):
             source.connect(self._on_sweep_key)
         self.display.menu_requested.connect(self._show_key_menu)
+        self.display.box_clicked.connect(self._on_value_box)
+        self.display.line_marker_dropped.connect(self._on_line_marker_dropped)
         self.softkeys.soft_key_pressed.connect(self._on_soft_key)
         self.softkeys.intercept = self._run_soft_key
         self.softkeys.option_changed.connect(lambda *_: self.display.apply_state(self.state))
@@ -331,6 +333,21 @@ class MainWindow(QMainWindow):
     def _on_sweep_key(self, kind: str) -> None:
         if self._check_connected():
             self.worker.sweep(kind)
+
+    def _on_value_box(self, name: str) -> None:
+        """A click on a white box of the screen: the same dialog as its soft key."""
+        if not self._check_connected():
+            return
+        if name == "dB/D" and self.state.is_linear:       # a dB/D value would switch to LOG
+            self.log("LIN scale has no dB/D. To go back to LOG scale press LEVEL, then LOG SCALE")
+            return
+        self._send(ka.ACTIONS[ka.VALUE_BOXES[name]])
+
+    def _on_line_marker_dropped(self, number: int, value: float) -> None:
+        if self._check_connected():
+            self.worker.call("set_line_marker", number, value)
+        else:
+            self.display.apply_state(self.state)          # back to where it was
 
     def _on_soft_key(self, menu: str, label: str) -> None:
         if menu == "SWEEP" and label in SWEEP_CODES:
@@ -721,6 +738,7 @@ class MainWindow(QMainWindow):
     @Slot(str)
     def _on_error(self, text: str) -> None:
         self.log(text, error=True)
+        self.display.apply_state(self.state)      # a dragged marker that was refused goes back
         if not self.is_connected:                 # a failed Connect can be tried again
             self.set_connected(False)
 
